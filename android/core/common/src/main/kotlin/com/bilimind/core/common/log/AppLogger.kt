@@ -22,8 +22,11 @@ object AppLogger {
     )
 
     fun redact(input: String?): String {
-        if (input.isNullOrEmpty()) return ""
-        var out = input
+        // 显式写 `input == null` 而不是 `isNullOrEmpty()`：后者对 `String?` 的 smart cast
+        // 在 Kotlin 2.2 的某些调用形态下不被采纳，导致下面的 `out` 被推断成 `String?`，
+        // 而 `Regex.replace(CharSequence, String)` 拒绝可空实参，编译直接失败。
+        if (input == null || input.isEmpty()) return ""
+        var out: String = input
         for ((regex, replacement) in PATTERNS) {
             out = regex.replace(out, replacement)
         }
