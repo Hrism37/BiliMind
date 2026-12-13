@@ -150,7 +150,7 @@ internal fun validateLinkInput(raw: String): String? {
         lower.startsWith("https://") ||
         lower.startsWith("b23.tv/") ||
         lower.startsWith("bv") ||
-        lower.startsWith("av") && lower.drop(2).take(1).isDigit()
+        lower.startsWith("av") && lower.getOrNull(2)?.isDigit() == true
     // 分享文案里可能带链接，只要整体包含 BV 号或域名也放行
     val containsLink = lower.contains("bilibili.com") ||
         lower.contains("b23.tv") ||
