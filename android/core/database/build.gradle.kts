@@ -20,6 +20,7 @@ android {
     }
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
+    sourceSets["test"].java.srcDirs("src/test/kotlin")
 
     buildFeatures {
         buildConfig = false
@@ -32,10 +33,24 @@ kotlin {
     }
 }
 
+ksp {
+    // `@Database(exportSchema = true)` 要求把生成的 schema JSON 落盘，否则 Room 会报
+    // "Schema export directory is not provided to the annotation processor so we cannot export
+    // the schema. You can either provide room.schemaLocation ... or set exportSchema to false."
+    // 这些 JSON 是将来写 Migration 和跑 MigrationTestHelper 的唯一依据，必须进版本库。
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
+}
+
 dependencies {
     api(project(":core:common"))
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
+
+    // 只测纯函数（TextCodec 编解码、Converters 枚举往返）。这些类不碰 Android framework，
+    // 所以不需要 Robolectric —— 而 libs.versions.toml 里也没有 robolectric 坐标，
+    // 按任务约束不能自行添加。Room 的 DAO/SQL 正确性只能靠 CI 里的编译 + 后续 instrumentation 测。
+    testImplementation(libs.junit)
 }

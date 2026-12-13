@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
  * `SummaryEntity` 的注释：契约只给了 `observeSummary(bvid)` 一个入口，
  * 多版本表会让 UI 侧多一层「选哪版」的决策，而用户并没有这个需求。
  */
-class RoomSummaryRepository(
+class SummaryRepositoryImpl(
     private val db: BiliMindDatabase,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
 ) : SummaryRepository {

@@ -7,6 +7,7 @@ import com.bilimind.core.database.converter.Converters
 import com.bilimind.core.database.dao.AiProviderDao
 import com.bilimind.core.database.dao.ChatDao
 import com.bilimind.core.database.dao.DownloadDao
+import com.bilimind.core.database.dao.ModelConfigDao
 import com.bilimind.core.database.dao.SummaryDao
 import com.bilimind.core.database.dao.TranscriptDao
 import com.bilimind.core.database.dao.VideoDao
@@ -15,6 +16,7 @@ import com.bilimind.core.database.entity.ConversationEntity
 import com.bilimind.core.database.entity.DownloadChunkEntity
 import com.bilimind.core.database.entity.DownloadTaskEntity
 import com.bilimind.core.database.entity.MessageEntity
+import com.bilimind.core.database.entity.ModelConfigEntity
 import com.bilimind.core.database.entity.SubtitleEntity
 import com.bilimind.core.database.entity.SummaryEntity
 import com.bilimind.core.database.entity.TranscriptEntity
@@ -50,6 +52,7 @@ import com.bilimind.core.database.entity.VideoPartEntity
         ConversationEntity::class,
         MessageEntity::class,
         AiProviderEntity::class,
+        ModelConfigEntity::class,
     ],
     version = 1,
     exportSchema = true,
@@ -68,6 +71,8 @@ abstract class BiliMindDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
 
     abstract fun aiProviderDao(): AiProviderDao
+
+    abstract fun modelConfigDao(): ModelConfigDao
 
     companion object {
         /** 数据库文件名。带后缀是为了让用户数据备份/排查时能一眼认出。 */

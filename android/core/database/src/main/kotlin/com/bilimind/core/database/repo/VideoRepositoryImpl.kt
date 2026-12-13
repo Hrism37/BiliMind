@@ -26,13 +26,21 @@ import kotlinx.coroutines.withContext
  *
  * 同理 [fetchSubtitleTracks] / [fetchSubtitleContent] 也需要网络，本层只负责落库与读取。
  */
-class RoomVideoRepository(
+class VideoRepositoryImpl(
     private val db: BiliMindDatabase,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : VideoRepository {
 
     private val videoDao = db.videoDao()
+
+    // 删除视频要跨 6 张表清数据，所以这里把其余 DAO 也持有为属性。
+    // 注意必须是 `val`（主构造参数之外、类体内的属性）：写成主构造参数而漏掉 `val`，
+    // 它就不是属性、进不了类作用域，方法里会报 Unresolved reference。
+    private val transcriptDao = db.transcriptDao()
+    private val summaryDao = db.summaryDao()
+    private val chatDao = db.chatDao()
+    private val downloadDao = db.downloadDao()
 
     /**
      * 不在本层实现。
@@ -63,10 +71,19 @@ class RoomVideoRepository(
                 // 否则视频从多 P 变单 P（B 站允许 UP 主删 P）时库里会留下幽灵分 P。
                 val keepCids = info.parts.map { it.cid }.toSet()
                 videoDao.upsertParts(VideoMapper.toPartEntities(info.bvid, info.parts))
-                videoDao.prunePartsExcept(info.bvid, keepCids)
+                // 空集合必须走 deleteAll 分支：Room 会把空集合渲染成 `IN ()`，SQLite 直接报语法错误。
+                if (keepCids.isEmpty()) {
+                    videoDao.deleteAllPartsOf(info.bvid)
+                } else {
+                    videoDao.prunePartsExcept(info.bvid, keepCids)
+                }
                 videoDao.upsertSubtitles(VideoMapper.toSubtitleEntities(info.bvid, info.subtitleTracks, now))
                 val keepLans = info.subtitleTracks.map { it.lan }.toSet()
-                videoDao.pruneSubtitlesExcept(info.bvid, keepLans)
+                if (keepLans.isEmpty()) {
+                    videoDao.deleteAllSubtitlesOf(info.bvid)
+                } else {
+                    videoDao.pruneSubtitlesExcept(info.bvid, keepLans)
+                }
             }
             Unit
         }
@@ -76,14 +93,20 @@ class RoomVideoRepository(
         // 契约允许 limit 传任意值；<=0 时返回空流而不是让 SQL 变成 LIMIT 0 的隐式行为，
         // 语义更明确（调用方传 0 一定是写错了，但这里不该崩）。
         if (limit <= 0) return kotlinx.coroutines.flow.flowOf(emptyList())
+        // 用显式 for 循环而不是 `rows.map { }`：Flow.map 的 transform 是 suspend 的，
+        // 但 `Iterable.map` 的 lambda 不是 suspend，在里面调 suspend DAO 方法编译不过。
         return videoDao.observeRecent(limit).map { rows ->
-            rows.map { entity ->
-                VideoMapper.toDomain(
-                    entity = entity,
-                    parts = videoDao.partsOf(entity.videoId),
-                    subtitles = videoDao.subtitlesOf(entity.videoId, 0L),
+            val out = ArrayList<VideoInfo>(rows.size)
+            for (entity in rows) {
+                out.add(
+                    VideoMapper.toDomain(
+                        entity = entity,
+                        parts = videoDao.partsOf(entity.videoId),
+                        subtitles = videoDao.subtitlesOf(entity.videoId, 0L),
+                    ),
                 )
             }
+            out
         }
     }
 
@@ -114,13 +137,13 @@ class RoomVideoRepository(
                     // 先清子表，再删主表：顺序反了会让 CASCADE 先删掉 parts，
                     // 而下面按 videoId 删 segments 时仍然有效（segments 冗余了 videoId），
                     // 但保持「先叶后根」更符合直觉，也便于将来加外键。
-                    transcriptDao().deleteSegmentsOfVideo(bvid)
-                    transcriptDao().deleteTranscriptsOfVideo(bvid)
-                    summaryDao().delete(bvid)
-                    chatDao().deleteSessionOf(bvid)
-                    downloadDao().deleteChunksOfBvid(bvid)
-                    downloadDao().deleteTasksOfBvid(bvid)
-                    videoDao().deleteVideo(bvid)
+                    transcriptDao.deleteSegmentsOfVideo(bvid)
+                    transcriptDao.deleteTranscriptsOfVideo(bvid)
+                    summaryDao.delete(bvid)
+                    chatDao.deleteSessionOf(bvid)
+                    downloadDao.deleteChunksOfBvid(bvid)
+                    downloadDao.deleteTasksOfBvid(bvid)
+                    videoDao.deleteVideo(bvid)
                 }
                 Unit
             }
@@ -167,14 +190,6 @@ class RoomVideoRepository(
         )
     }
 
-    private fun transcriptDao() = db.transcriptDao()
-
-    private fun summaryDao() = db.summaryDao()
-
-    private fun chatDao() = db.chatDao()
-
-    private fun downloadDao() = db.downloadDao()
-
     /**
      * 统一的「不该由本层做」错误。
      *
@@ -194,6 +209,6 @@ class RoomVideoRepository(
         )
 
     private companion object {
-        const val TAG = "RoomVideoRepository"
+        const val TAG = "VideoRepositoryImpl"
     }
 }

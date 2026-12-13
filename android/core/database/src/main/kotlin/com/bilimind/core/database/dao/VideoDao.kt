@@ -62,15 +62,26 @@ interface VideoDao {
      * 删掉本次解析结果里已经不存在的分 P。
      *
      * 为什么需要它：B 站允许 UP 主删改分 P，若只做 upsert，库里会残留已经不存在的老 P，
-     * 用户点进去得到一个 404。空集合时 `NOT IN ()` 在 SQLite 里恒为真，会误删全部分 P，
-     * 所以调用方必须保证 [keepCids] 非空——本方法用 `size = 0` 的 SQL 变体规避该陷阱。
+     * 用户点进去得到一个 404。
+     *
+     * **调用方必须保证 [keepCids] 非空**：`NOT IN ()` 在 SQLite 里是语法错误，
+     * 而 Room 对空集合的处理是生成 `IN ()`，会直接抛 SQLException。
+     * 集合为空时应当改调 [deleteAllPartsOf]。
      */
     @Query("DELETE FROM video_parts WHERE videoId = :videoId AND cid NOT IN (:keepCids)")
     suspend fun prunePartsExcept(videoId: String, keepCids: Set<Long>)
 
-    /** 同上，针对字幕轨按语言代码清理。 */
+    /** 清空某视频的全部分 P。对应「本次解析结果里一个分 P 都没有」的边界。 */
+    @Query("DELETE FROM video_parts WHERE videoId = :videoId")
+    suspend fun deleteAllPartsOf(videoId: String)
+
+    /** 同上，针对字幕轨按语言代码清理；[keepLans] 非空约束与 [prunePartsExcept] 相同。 */
     @Query("DELETE FROM subtitles WHERE videoId = :videoId AND cid = 0 AND lan NOT IN (:keepLans)")
     suspend fun pruneSubtitlesExcept(videoId: String, keepLans: Set<String>)
+
+    /** 清空某视频的字幕轨快照。 */
+    @Query("DELETE FROM subtitles WHERE videoId = :videoId")
+    suspend fun deleteAllSubtitlesOf(videoId: String)
 
     /** 记录「最近使用」。只更新一个时间列，避免整行 REPLACE 带来的写放大。 */
     @Query("UPDATE videos SET lastAccessedAt = :at WHERE videoId = :videoId")

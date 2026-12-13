@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
  *
  * 关键不变量：`timestampType` 全程原样透传，本类**不做任何时间戳推断**。
  */
-class RoomTranscriptRepository(
+class TranscriptRepositoryImpl(
     private val db: BiliMindDatabase,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
 ) : TranscriptRepository {
@@ -168,7 +168,7 @@ class RoomTranscriptRepository(
 /**
  * [com.bilimind.core.common.repo.RagRetriever] 的本地朴素实现。
  *
- * 为什么单独一个类而不是塞进 `RoomTranscriptRepository`：
+ * 为什么单独一个类而不是塞进 `TranscriptRepositoryImpl`：
  * 契约里 `RagRetriever` 是独立接口，将来可能换成向量实现；独立类让组合根
  * 可以按需切换，也不必让 `TranscriptRepository` 承担 RAG 的演进。
  *
@@ -176,7 +176,7 @@ class RoomTranscriptRepository(
  * 问句里往往带「这个视频讲了什么」「为什么」之类的停用词，直接整句去 LIKE 命中率极低。
  * 这里做一次极简的关键词抽取（去标点、去疑问词、取最长若干词元）。
  */
-class RoomRagRetriever(
+class RagRetrieverImpl(
     private val transcriptRepository: TranscriptRepository,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
 ) : com.bilimind.core.common.repo.RagRetriever {

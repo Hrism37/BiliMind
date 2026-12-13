@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * 会话 id 是自增 Long（契约 `ChatMessage.sessionId: Long`），bvid 上有唯一索引，
  * 保证同一视频只会有 0 或 1 个会话。
  */
-class RoomChatRepository(
+class ChatRepositoryImpl(
     private val db: BiliMindDatabase,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -125,6 +125,6 @@ class RoomChatRepository(
     }
 
     private companion object {
-        const val TAG = "RoomChatRepository"
+        const val TAG = "ChatRepositoryImpl"
     }
 }

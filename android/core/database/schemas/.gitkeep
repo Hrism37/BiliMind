@@ -1,0 +1,3 @@
+Room 生成的 schema JSON 会落在这里（build.gradle.kts 的 ksp { arg("room.schemaLocation", ...) }）。
+必须提交到版本库：Migration 单测（MigrationTestHelper）需要历史版本的 schema 才能验证升级路径。
+首次 CI 编译后会出现 1.json。
