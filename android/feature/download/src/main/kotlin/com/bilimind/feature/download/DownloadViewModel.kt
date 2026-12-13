@@ -9,7 +9,6 @@ import com.bilimind.core.common.model.DownloadState
 import com.bilimind.core.common.model.DownloadTaskView
 import com.bilimind.core.common.repo.DownloadRepository
 import com.bilimind.core.common.result.AppResult
-import com.bilimind.core.common.result.appRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -227,13 +226,27 @@ class DownloadViewModel(
      */
     fun restorePending() {
         viewModelScope.launch {
-            when (val result = appRunCatching { repository.restorePending() }) {
-                is AppResult.Success -> {
-                    if (result.data > 0) {
-                        AppLogger.i(TAG, "已恢复未完成任务数=" + result.data)
+            // 不能写 `appRunCatching { repository.restorePending() }`：restorePending()
+            // 自己就返回 AppResult<Int>，再套一层会得到 AppResult<AppResult<Int>>，
+            // `result.data` 变成一个 AppResult 而不是 Int，比较大小自然编译不过。
+            // 仓库已经守约返回 AppResult，这里直接 when 分支即可；
+            // 额外的 catch 只兜「仓库违约抛裸异常」这一种情况。
+            try {
+                when (val result = repository.restorePending()) {
+                    is AppResult.Success -> {
+                        if (result.data > 0) {
+                            AppLogger.i(TAG, "已恢复未完成任务数=" + result.data)
+                        }
                     }
+                    is AppResult.Failure -> publish(result.error.message, result.error.logLine())
                 }
-                is AppResult.Failure -> publish(result.error.message, result.error.logLine())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AppException) {
+                publish(e.error.message, e.error.logLine())
+            } catch (e: Throwable) {
+                AppLogger.e(TAG, "恢复未完成任务抛异常：" + (e::class.java.simpleName), e)
+                publish("恢复未完成任务失败", "throwable=" + e::class.java.simpleName)
             }
         }
     }

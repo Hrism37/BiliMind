@@ -4,6 +4,7 @@ import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.result.AppResult
 import com.bilimind.core.network.NetworkErrors
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
@@ -144,6 +145,14 @@ internal class BiliHttp(
     private val client: OkHttpClient,
     private val json: Json,
     private val cookieProvider: CookieProvider,
+    /**
+     * 阻塞 IO 所在的调度器。
+     *
+     * 默认 [Dispatchers.IO]，但**必须可注入**：单测要用 `UnconfinedTestDispatcher`
+     * 才能确定性等待，组合根也可能想统一换调度器。写死 `Dispatchers.IO`
+     * 会让 `BiliParserImpl(dispatchers = ...)` 这个参数变成摆设。
+     */
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /**
@@ -201,7 +210,7 @@ internal class BiliHttp(
         url: String,
         context: String,
         strictBusinessCode: Boolean,
-    ): AppResult<String> = withContext(Dispatchers.IO) {
+    ): AppResult<String> = withContext(ioDispatcher) {
         val requestBuilder = Request.Builder().url(url).get()
 
         // Cookie 只在这一处注入。HttpClientFactory 的日志拦截器已对 Cookie 头做脱敏，
