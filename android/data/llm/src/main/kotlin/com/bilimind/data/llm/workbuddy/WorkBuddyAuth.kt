@@ -59,7 +59,8 @@ private fun maskSecret(raw: String?): String =
  * 授权会话（第一步的产物）。
  *
  * [state] 本身不是密钥（它只是换取 token 的一次性票据，600 秒后失效），
- * 但为了让日志习惯统一，[toString] 里依然打码。
+ * 但 [authUrl] 的 query 里带着同一个 state，所以 [toString] 把两者一起打码：
+ * 只要泄漏一次 state，600 秒内任何人都能抢先把 token 轮询走。
  */
 data class WbLoginSession(
     val state: String,
@@ -270,7 +271,7 @@ class WorkBuddyAuth(
      * 顺序很重要：**先取账号资料再写 SecretStore**。反过来的话，账号接口失败会让"token 已存
      * 但 uid 缺"的半残状态留在盘上，下次启动又要重新登录一次。
      *
-     * [:aIdx] uid 只用于 `X-User-Id` 头和界面展示，**绝不参与任何鉴权判断**。
+     * uid 只用于 `X-User-Id` 头和界面展示，**绝不参与任何鉴权判断**。
      */
     suspend fun completeLogin(result: WbLoginResult): AppResult<Unit> {
         if (!result.isComplete) {
