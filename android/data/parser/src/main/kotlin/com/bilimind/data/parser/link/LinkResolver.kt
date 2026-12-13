@@ -42,11 +42,22 @@ internal class LinkResolver(
      * 只有 `b23.tv` 这类**已知短链域名**才应该调用它；普通 `www.bilibili.com`
      * 链接直接走 [LinkParser] 就够了，不必多花一次网络往返。
      */
-    // 显式给出 T = AppResult<String>：函数体是 `while (true) { ... }`，
-    // 循环本身不产出值，不标注的话编译器会把 lambda 的返回类型推成 Unit，
-    // 然后报「期望 AppResult，实际 Unit」。这行类型参数不能省。
     suspend fun resolveShortLink(shortUrl: String): AppResult<String> =
-        withContext<AppResult<String>>(Dispatchers.IO) {
+        withContext(Dispatchers.IO) { followRedirects(shortUrl) }
+
+    /**
+     * 跟跳转的真正实现。
+     *
+     * ## 为什么拆成独立函数而不是写在 `withContext { }` 里
+     *
+     * 主体是 `while (true) { ... }`，所有出口都是 `return`。写成 lambda 时
+     * lambda 的**最后一个表达式**是那个 while 循环，而循环的静态类型是 `Unit`，
+     * 于是 `withContext` 的类型推断拿不到 `AppResult<String>`，报
+     * 「Return type mismatch: expected AppResult, actual Unit」。
+     * 拆成有显式返回类型的普通函数后，while 循环在函数体里，编译器按函数
+     * 返回类型检查每个 `return`，就不再有推断问题。
+     */
+    private suspend fun followRedirects(shortUrl: String): AppResult<String> {
         // 关掉自动跟跳：见类注释第 1 点。
         val noRedirectClient = client.newBuilder()
             .followRedirects(false)
@@ -58,7 +69,7 @@ internal class LinkResolver(
 
         while (true) {
             if (hops >= MAX_REDIRECTS) {
-                return@withContext AppResult.Failure(
+                return AppResult.Failure(
                     AppError(
                         code = ErrorCode.SHORT_URL_FAILED,
                         message = "短链跳转次数过多（超过 $MAX_REDIRECTS 次），已停止",
@@ -76,7 +87,7 @@ internal class LinkResolver(
                     .build()
             } catch (e: IllegalArgumentException) {
                 // OkHttp 对非法 URL 抛 IllegalArgumentException（不是 IOException）。
-                return@withContext AppResult.Failure(
+                return AppResult.Failure(
                     AppError(
                         code = ErrorCode.INVALID_URL,
                         message = "短链地址格式不正确",
@@ -90,7 +101,7 @@ internal class LinkResolver(
             val response = try {
                 noRedirectClient.newCall(request).execute()
             } catch (e: IOException) {
-                return@withContext AppResult.Failure(
+                return AppResult.Failure(
                     NetworkErrors.fromIOException(e).let { netError ->
                         // 保留网络错误分类，但补上「短链解析失败」的上下文，
                         // 否则用户只看到「网络错误」，不知道是哪一步。
@@ -109,7 +120,7 @@ internal class LinkResolver(
                 // 3xx 且带 Location → 继续跟。
                 if (code in 300..399) {
                     if (location.isNullOrBlank()) {
-                        return@withContext AppResult.Failure(
+                        return AppResult.Failure(
                             AppError(
                                 code = ErrorCode.SHORT_URL_FAILED,
                                 message = "短链跳转失败（服务器未返回跳转地址）",
@@ -119,7 +130,7 @@ internal class LinkResolver(
                         )
                     }
                     val next = absolutize(location, currentUrl)
-                        ?: return@withContext AppResult.Failure(
+                        ?: return AppResult.Failure(
                             AppError(
                                 code = ErrorCode.SHORT_URL_FAILED,
                                 message = "短链跳转失败（跳转地址无法识别）",
@@ -131,7 +142,7 @@ internal class LinkResolver(
                     // 关键判定：跳到非 B站域名 → 非法输入，不是解析失败。
                     val host = LinkParser.hostOf(next)
                     if (host == null || !LinkParser.isBilibiliHost(host)) {
-                        return@withContext AppResult.Failure(
+                        return AppResult.Failure(
                             AppError(
                                 code = ErrorCode.INVALID_URL,
                                 message = "该短链跳转到了非 B站地址（$host），已停止解析",
@@ -150,11 +161,11 @@ internal class LinkResolver(
                 // （例如短链已失效，返回一个提示页）。把当前 URL 交回去，让上层
                 // 从 URL 里再找 BV 号；找不到就会得到 INVALID_URL。
                 if (code in 200..299) {
-                    return@withContext AppResult.Success(currentUrl)
+                    return AppResult.Success(currentUrl)
                 }
 
                 // 4xx/5xx：短链服务本身出错。
-                return@withContext AppResult.Failure(
+                return AppResult.Failure(
                     AppError(
                         code = ErrorCode.SHORT_URL_FAILED,
                         message = "短链解析失败（HTTP $code）",

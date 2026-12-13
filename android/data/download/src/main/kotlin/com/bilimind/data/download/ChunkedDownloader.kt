@@ -295,8 +295,8 @@ internal class ChunkedDownloader(
                 written.set(range.index, bytes)
                 lastFlushed.set(range.index, bytes)
             }
-            if (written.toList().any { it > 0L }) {
-                AppLogger.i(TAG, "断点续传：已恢复 ${written.toList().sum()} 字节，任务 ${spec.taskId}")
+            if (sumWritten() > 0L) {
+                AppLogger.i(TAG, "断点续传：已恢复 ${sumWritten()} 字节，任务 ${spec.taskId}")
             }
         }
 
