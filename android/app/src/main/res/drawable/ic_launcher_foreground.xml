@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  磁铁图标：U 形磁铁 + 两极。用纯路径绘制，不依赖位图，任何密度都清晰。
+  视觉语言与首页磁铁入口同源：冷青磁体、深色极靴。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- U 形磁体本体 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,32 L38,60 A16,16 0 0,0 70,60 L70,32 L60,32 L60,60 A6,6 0 0,1 48,60 L48,32 Z" />
+
+    <!-- 左极靴 -->
+    <path
+        android:fillColor="#FFFFD9DB"
+        android:pathData="M38,26 L48,26 L48,36 L38,36 Z" />
+
+    <!-- 右极靴 -->
+    <path
+        android:fillColor="#FFFFD9DB"
+        android:pathData="M60,26 L70,26 L70,36 L60,36 Z" />
+
+    <!-- 磁场弧线：三道，暗示磁力线与「吸附」 -->
+    <path
+        android:strokeColor="#B3FFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M28,44 A30,30 0 0,1 28,70" />
+    <path
+        android:strokeColor="#8CFFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M22,38 A40,40 0 0,1 22,76" />
+    <path
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M80,44 A30,30 0 0,0 80,70" />
+</vector>

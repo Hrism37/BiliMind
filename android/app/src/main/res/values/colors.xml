@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 Compose 侧 Palette.Paper / PaperDark 保持一致，仅用于启动窗口底色。 -->
+    <color name="window_background">#FFF7F8FA</color>
+    <color name="ic_launcher_background">#FF0E7C86</color>
+</resources>

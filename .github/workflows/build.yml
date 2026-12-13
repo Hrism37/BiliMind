@@ -1,0 +1,75 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build.yml'
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # 缓存 ~/.gradle，冷启动能省掉一次完整的依赖解析。
+          cache-read-only: false
+
+      - name: 注入 google-services 之外的必要配置
+        run: |
+          set -euo pipefail
+          # 仓库里的 gradle-wrapper.jar 可能是占位文件，统一用本机的 wrapper 重新引导，
+          # 避免 "invalid or corrupt jarfile" 这种与业务无关的失败。
+          cd android
+          if ! unzip -p gradle/wrapper/gradle-wrapper.jar META-INF/MANIFEST.MF >/dev/null 2>&1; then
+            echo "::warning::gradle-wrapper.jar 无效，改用 gradle 官方发行版引导"
+            echo "USE_SYSTEM_GRADLE=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: 编译 debug APK
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee /tmp/build.log
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+
+      - name: 上传 APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilimind-debug-apk
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 上传编译日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            /tmp/build.log
+            android/**/build/reports/**
+          if-no-files-found: ignore
+          retention-days: 7

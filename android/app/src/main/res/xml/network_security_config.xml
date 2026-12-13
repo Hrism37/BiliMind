@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      全局强制 HTTPS + 系统信任锚。不设置任何 <debug-overrides> 免校验内容：
+      调试期也不关闭 TLS 校验（需求「安全高于便利」）。
+      cleartextTrafficPermitted 显式关掉，防止任何误配的 http:// 地址静默降级。
+    -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
