@@ -3,6 +3,7 @@ package com.bilimind.data.parser.api
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.result.AppResult
+import com.bilimind.core.common.result.onSuccess
 import com.bilimind.data.parser.wbi.WbiMixinTable
 import com.bilimind.data.parser.wbi.WbiSigner
 import kotlinx.coroutines.sync.Mutex
@@ -92,6 +93,9 @@ internal class BilibiliApi(
                 return@withLock AppResult.Success(again.mixinKey)
             }
             val fetched = fetchMixinKey()
+            // onSuccess 是扩展函数，不显式 import 会报 Unresolved reference；
+            // 而且它返回原值，所以这里必须写成表达式的最后一句才能把
+            // AppResult<String> 传出去（withLock 返回最后一句的值）。
             fetched.onSuccess { key ->
                 wbiCache = WbiKeyCache(mixinKey = key, fetchedAtMillis = clock())
             }

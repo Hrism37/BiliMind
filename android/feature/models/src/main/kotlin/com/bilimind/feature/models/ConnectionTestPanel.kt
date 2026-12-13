@@ -175,7 +175,6 @@ private fun CheckRow(label: String, passed: Boolean) {
             text = if (passed) "✓" else "✗",
             style = MaterialTheme.typography.bodyMedium,
             color = if (passed) extra.success else extra.danger,
-            textDecoration = TextDecoration.None,
         )
         Spacer(Modifier.width(Space.sm))
         Text(

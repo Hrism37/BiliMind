@@ -6,6 +6,7 @@ import com.bilimind.core.common.result.AppResult
 import com.bilimind.core.network.NetworkErrors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -41,7 +42,11 @@ internal class LinkResolver(
      * 只有 `b23.tv` 这类**已知短链域名**才应该调用它；普通 `www.bilibili.com`
      * 链接直接走 [LinkParser] 就够了，不必多花一次网络往返。
      */
-    suspend fun resolveShortLink(shortUrl: String): AppResult<String> = withContext(Dispatchers.IO) {
+    // 显式给出 T = AppResult<String>：函数体是 `while (true) { ... }`，
+    // 循环本身不产出值，不标注的话编译器会把 lambda 的返回类型推成 Unit，
+    // 然后报「期望 AppResult，实际 Unit」。这行类型参数不能省。
+    suspend fun resolveShortLink(shortUrl: String): AppResult<String> =
+        withContext<AppResult<String>>(Dispatchers.IO) {
         // 关掉自动跟跳：见类注释第 1 点。
         val noRedirectClient = client.newBuilder()
             .followRedirects(false)
@@ -172,7 +177,10 @@ internal class LinkResolver(
         if (location.startsWith("//")) return "https:$location"
         if (location.startsWith("http://") || location.startsWith("https://")) return location
         return runCatching {
-            okhttp3.HttpUrl.Companion.parse(baseUrl)?.resolve(location)?.toString()
+            // OkHttp 5 把 `HttpUrl.Companion.parse(String)` 标成 deprecated，
+            // 替代品是扩展函数 `String.toHttpUrlOrNull()`——解析失败返回 null
+            // 而不是抛异常，正好和这里的「补不出绝对地址就返回 null」语义一致。
+            baseUrl.toHttpUrlOrNull()?.resolve(location)?.toString()
         }.getOrNull()
     }
 
