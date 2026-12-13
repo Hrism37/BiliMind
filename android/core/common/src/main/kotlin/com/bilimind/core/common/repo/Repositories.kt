@@ -2,8 +2,10 @@ package com.bilimind.core.common.repo
 
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.model.ChatMessage
+import com.bilimind.core.common.model.ChunkState
 import com.bilimind.core.common.model.ConnectionTestReport
 import com.bilimind.core.common.model.DownloadSpec
+import com.bilimind.core.common.model.DownloadState
 import com.bilimind.core.common.model.DownloadTaskView
 import com.bilimind.core.common.model.RetrievedSegment
 import com.bilimind.core.common.model.SummaryDoc
