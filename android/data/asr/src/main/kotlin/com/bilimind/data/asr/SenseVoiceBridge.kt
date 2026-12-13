@@ -234,9 +234,16 @@ class SenseVoiceBridgeReflective(
     private fun fileExists(path: String): Boolean =
         path.isNotBlank() && runCatching { java.io.File(path).isFile }.getOrDefault(false)
 
-    private fun describeFailure(error: AppError): String = when {
-        error.detail != null -> error.detail
-        else -> error.message
+    /**
+     * 取最能说明问题的一句话给上层。
+     *
+     * 用局部 val 而不是直接 `when (error.detail != null) -> error.detail`：
+     * `AppError.detail` 是**跨模块**的公开 val，Kotlin 不对跨模块属性做智能转换，
+     * 直接那样写会报「expected String, actual String?」。
+     */
+    private fun describeFailure(error: AppError): String {
+        val detail: String? = error.detail
+        return detail ?: error.message
     }
 
     companion object {
