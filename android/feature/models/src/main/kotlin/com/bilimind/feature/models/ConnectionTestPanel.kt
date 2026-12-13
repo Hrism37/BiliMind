@@ -209,6 +209,3 @@ internal fun NotProbedRow(label: String) {
         )
     }
 }
-
-/** 未使用但保留语义：避免 `Color` 导入被静态检查误删（本文件只用 extra 里的颜色）。 */
-private val UnusedColorAnchor: Color = Color.Unspecified
