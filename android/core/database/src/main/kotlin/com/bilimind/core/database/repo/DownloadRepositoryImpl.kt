@@ -277,4 +277,93 @@ class DownloadRepositoryImpl(
         }
         Unit
     }
+
+    // -----------------------------------------------------------------------
+    // 下载引擎回报进度的四个入口。
+    //
+    // 共同约定：
+    // - 目标行不存在时返回 Failure（任务已被删除），引擎据此停止下载；
+    // - 幂等：同样的进度重复写不报错、不产生副作用；
+    // - 不做节流，节流是调用方（引擎）的责任——持久层看不到时间窗口，
+    //   在这里再做一层节流只会让「最后一次 100% 的写入」被吞掉。
+    // -----------------------------------------------------------------------
+
+    override suspend fun updateProgress(
+        taskId: String,
+        downloadedBytes: Long,
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        appRunCatchingAs(ErrorCode.DB_WRITE_FAILED, "保存下载进度失败", retryable = true) {
+            val now = clock()
+            db.withTransaction {
+                val task = dao.findTask(taskId)
+                    ?: throw com.bilimind.core.common.error.appError(
+                        code = ErrorCode.DB_WRITE_FAILED,
+                        message = "下载任务已不存在",
+                        detail = "taskId=$taskId",
+                    )
+                // 钳制到 [0, totalBytes]：网络层偶尔会多报（重试后重复计数），
+                // 写进库会让 UI 进度条超过 100%。completed 的任务不再回退进度。
+                if (task.status == DownloadState.COMPLETED) return@withTransaction
+                val clamped = downloadedBytes.coerceIn(0L, task.totalBytes.coerceAtLeast(0L))
+                dao.updateProgress(taskId, clamped, now)
+            }
+            Unit
+        }
+    }
+
+    override suspend fun updateState(
+        taskId: String,
+        state: DownloadState,
+        errorText: String?,
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        appRunCatchingAs(ErrorCode.DB_WRITE_FAILED, "保存下载状态失败", retryable = false) {
+            val now = clock()
+            db.withTransaction {
+                val task = dao.findTask(taskId)
+                    ?: throw com.bilimind.core.common.error.appError(
+                        code = ErrorCode.DB_WRITE_FAILED,
+                        message = "下载任务已不存在",
+                        detail = "taskId=$taskId",
+                    )
+                // 与用户操作（pause/resume）不同，引擎回报不设「允许来源」白名单：
+                // 引擎自己知道合法跃迁（它刚刚推着状态走到了这一步）。
+                // 唯一的硬约束是终态不可逆——已完成的任务不允许被改回下载中，
+                // 否则 UI 会出现「下完了又变成 0%」的鬼故事。
+                if (task.status == DownloadState.COMPLETED && state != DownloadState.COMPLETED) {
+                    throw com.bilimind.core.common.error.appError(
+                        code = ErrorCode.DB_WRITE_FAILED,
+                        message = "已完成的任务不能改回其它状态",
+                        detail = "taskId=$taskId 目标=$state",
+                    )
+                }
+                if (state == DownloadState.COMPLETED) {
+                    // 走专门语句：它会把 downloadedBytes 补齐成 totalBytes 并写 completedAt，
+                    // 否则可能出现「状态已完成但进度 97%」这种自相矛盾的记录。
+                    dao.markCompleted(taskId, now)
+                } else {
+                    dao.updateStatusWithError(taskId, state, errorText, now)
+                }
+            }
+            Unit
+        }
+    }
+
+    override suspend fun updateChunkProgress(
+        chunkId: String,
+        downloadedBytes: Long,
+        state: ChunkState,
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        appRunCatchingAs(ErrorCode.DB_WRITE_FAILED, "保存分块进度失败", retryable = true) {
+            dao.updateChunkProgress(chunkId, downloadedBytes.coerceAtLeast(0L), state)
+        }
+    }
+
+    override suspend fun updateRangeSupported(
+        taskId: String,
+        supported: Boolean,
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        appRunCatchingAs(ErrorCode.DB_WRITE_FAILED, "保存 Range 探测结果失败", retryable = true) {
+            dao.updateRangeSupported(taskId, supported, clock())
+        }
+    }
 }

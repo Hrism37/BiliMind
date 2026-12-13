@@ -49,6 +49,53 @@ interface DownloadRepository {
     suspend fun cancel(taskId: String): AppResult<Unit>
     /** 应用重启后恢复未完成任务。 */
     suspend fun restorePending(): AppResult<Int>
+
+    // --- 下载引擎回报进度的入口 -----------------------------------------------
+    // 契约最初的 7 个方法是「用户操作」，缺了「引擎 → 持久层」的反向通道：
+    // 引擎无法把进度、状态、Range 能力写回库，UI 就永远看不到真实进度。
+    // 这里补齐 4 个方法，语义都是「幂等写入，不推进状态机以外的副作用」。
+
+    /**
+     * 回报整体已下载字节数。
+     *
+     * **调用方必须自己节流**（每 200ms 或每 1% 一次）。这个方法每调一次就是一次
+     * SQLite 写入，按 8KB 回调粒度调用会把数据库打爆，进而让 UI 的 Flow 疯狂重组。
+     *
+     * 返回 Failure 表示任务已不存在（被删除/取消），引擎应停止下载。
+     */
+    suspend fun updateProgress(taskId: String, downloadedBytes: Long): AppResult<Unit>
+
+    /**
+     * 推进任务状态。
+     *
+     * 与 [pause]/[resume] 的区别：那两个是**用户意图**，带状态机校验；
+     * 这个是**引擎回报**，允许 WAITING→DOWNLOADING、DOWNLOADING→MERGING、
+     * MERGING→COMPLETED 等由引擎驱动的跃迁，但仍拒绝「把已完成的任务改回下载中」。
+     *
+     * @param errorText 非空时一并写入错误文案（FAILED 状态用），为空则清空。
+     */
+    suspend fun updateState(
+        taskId: String,
+        state: DownloadState,
+        errorText: String? = null,
+    ): AppResult<Unit>
+
+    /**
+     * 回报单块下载进度。续传要靠它恢复「这一块已经写了多少字节」。
+     */
+    suspend fun updateChunkProgress(
+        chunkId: String,
+        downloadedBytes: Long,
+        state: ChunkState,
+    ): AppResult<Unit>
+
+    /**
+     * 回报 Range 探测结果。
+     *
+     * 单独一个方法而不是塞进 [updateState]：探测发生在真正开始下载之前，
+     * 此时状态还是 WAITING，而 UI 需要在第一帧就显示「该资源支持/不支持断点续传」。
+     */
+    suspend fun updateRangeSupported(taskId: String, supported: Boolean): AppResult<Unit>
 }
 
 interface SummaryRepository {
