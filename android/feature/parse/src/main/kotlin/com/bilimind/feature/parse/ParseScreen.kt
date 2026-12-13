@@ -111,29 +111,37 @@ fun ParseScreen(
             )
         }
 
-        when (state) {
-            is ParseUiState.Idle -> IdleContent()
-            is ParseUiState.Resolving -> ProgressContent(
-                currentStep = 0,
-                detail = "正在识别链接…",
-                video = null,
-            )
-            is ParseUiState.FetchingMeta -> ProgressContent(
-                currentStep = 1,
-                detail = "正在获取视频信息…",
-                video = state.video,
-            )
-            is ParseUiState.FetchingSubtitle -> ProgressContent(
-                currentStep = 2,
-                detail = "正在检查字幕…",
-                video = state.video,
-            )
-            is ParseUiState.Done -> DoneContent(
-                state = state,
-                onTogglePart = onTogglePart,
-                onStartTranscribe = onStartTranscribe,
-            )
-            is ParseUiState.Failed -> FailedContent(error = state.error, onRetry = onRetry)
+        // 用 Box 包一层并给 weight(1f)：下面的分支都以 fillMaxSize 铺满自己，
+        // 直接放在 Column 里会按「整屏高度」测量，把内容挤出底边。
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            when (state) {
+                ParseUiState.Idle -> IdleContent()
+                is ParseUiState.Resolving -> ProgressContent(
+                    currentStep = 0,
+                    detail = "正在识别链接…",
+                    video = null,
+                )
+                is ParseUiState.FetchingMeta -> ProgressContent(
+                    currentStep = 1,
+                    detail = "正在获取视频信息…",
+                    video = state.video,
+                )
+                is ParseUiState.FetchingSubtitle -> ProgressContent(
+                    currentStep = 2,
+                    detail = "正在检查字幕…",
+                    video = state.video,
+                )
+                is ParseUiState.Done -> DoneContent(
+                    state = state,
+                    onTogglePart = onTogglePart,
+                    onStartTranscribe = onStartTranscribe,
+                )
+                is ParseUiState.Failed -> FailedContent(error = state.error, onRetry = onRetry)
+            }
         }
     }
 }
@@ -560,6 +568,14 @@ private fun errorGuidance(code: ErrorCode): ErrorGuidance = when (code) {
         title = "网络问题，可重试",
         body = "检查一下网络连接，然后重试。",
         alwaysRetry = true,
+    )
+    // 当前 `VideoRepositoryImpl.resolve` 是未装配的桩，会返回这个码。
+    // 单独成一条：如果落进下面的 else，用户会以为是自己链接写错了而反复试，
+    // 实际是组合根还没把 `:data:parser` 接到仓库门面上——重试永远不会成功。
+    ErrorCode.PROVIDER_UNSUPPORTED -> ErrorGuidance(
+        title = "解析功能尚未装配",
+        body = "当前版本的解析通道还没有接上，这不是链接的问题。请等后续版本更新。",
+        alwaysRetry = false,
     )
     else -> ErrorGuidance(
         title = "解析没成功",

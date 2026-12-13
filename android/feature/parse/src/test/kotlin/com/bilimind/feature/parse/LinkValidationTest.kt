@@ -1,6 +1,6 @@
 package com.bilimind.feature.parse
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -115,9 +115,9 @@ class LinkValidationTest {
         // 取到非空值再断言：assertNotNull 不会对变量做智能转换，
         // 直接 message.xxx 会因为 String? 而编译失败。
         val message: String = validateLinkInput("") ?: ""
-        assertEquals(false, message.isBlank())
+        assertFalse(message.isBlank())
         // 文案会直接显示在输入框下方，不能混进异常类名之类的技术信息。
-        assertEquals(false, message.contains("Exception"))
-        assertEquals(false, message.contains("null"))
+        assertFalse(message.contains("Exception"))
+        assertFalse(message.contains("null"))
     }
 }

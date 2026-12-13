@@ -137,12 +137,16 @@ fun HomeScreen(
 
         when {
             // 首次加载还没有任何数据时才显示整屏加载；已有数据时刷新不该闪烁。
-            state.loading && state.videos.isEmpty() -> LoadingState()
-            state.videos.isEmpty() -> EmptyState(onClick = { showLinkSheet = true })
+            state.loading && state.videos.isEmpty() -> LoadingState(Modifier.weight(1f))
+            state.videos.isEmpty() -> EmptyState(
+                onClick = { showLinkSheet = true },
+                modifier = Modifier.weight(1f),
+            )
             else -> RecentList(
                 videos = state.videos,
                 onOpenVideo = onOpenVideo,
                 onRequestDelete = onRequestDelete,
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -176,10 +180,11 @@ private fun RecentList(
     videos: List<VideoInfo>,
     onOpenVideo: (String) -> Unit,
     onRequestDelete: (VideoInfo) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = Space.xl,
             end = Space.xl,
@@ -295,9 +300,12 @@ private fun VideoCard(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun EmptyState(onClick: () -> Unit) {
+private fun EmptyState(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val extra = LocalBiliMindExtra.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Space.md),
@@ -329,8 +337,8 @@ private fun EmptyState(onClick: () -> Unit) {
 }
 
 @Composable
-private fun LoadingState() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun LoadingState(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             modifier = Modifier.size(20.dp),
             strokeWidth = 2.dp,

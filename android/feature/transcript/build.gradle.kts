@@ -20,6 +20,9 @@ android {
     }
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
+    // AGP 默认只认 src/test/java；本工程统一用 src/test/kotlin，
+    // 不显式加这条，单测文件会被静默忽略（构建成功但一个测试都没跑）。
+    sourceSets["test"].java.srcDirs("src/test/kotlin")
 
     buildFeatures {
         compose = true
@@ -49,4 +52,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+
+    // 只测纯函数（TimestampFormatter 的取整与边界）。它不碰 Android framework，
+    // 所以不需要 Robolectric —— libs.versions.toml 里也没有 robolectric 坐标。
+    testImplementation(libs.junit)
 }

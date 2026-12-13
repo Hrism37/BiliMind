@@ -176,7 +176,84 @@ object WavWriter {
         }
     }
 
-    /** 读整个 WAV 的 PCM 数据（16bit）。切段时需要把整段读进来做能量分析。 */
+    /**
+     * 分块读 WAV 的 PCM 数据，每块回调一次。
+     *
+     * 为什么必须分块：`split()` 要处理的是我们**自己刚写出来的** 16kHz mono WAV，
+     * 40 分钟 = 76.8MB。整读进 `ShortArray` 在 8GB 中端机上是明显的 GC 压力，
+     * 而切段只需要一遍顺序扫描 + 一遍按段复制，天然适合流式。
+     *
+     * @param blockFrames 每块多少**采样帧**（不是样本；单声道下两者相同）
+     */
+    fun forEachPcmBlock(
+        file: File,
+        header: WavHeader,
+        blockFrames: Int,
+        onBlock: (ShortArray, Int) -> Unit,
+    ) {
+        require(blockFrames > 0) { "blockFrames 必须为正，实为 $blockFrames" }
+        val bytesPerFrame = header.channelCount * (header.bitsPerSample / 8)
+        if (bytesPerFrame <= 0) return
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(header.dataOffset)
+            val buffer = ByteArray(maxOf(bytesPerFrame, blockFrames * bytesPerFrame))
+            var remaining = header.dataBytes
+            while (remaining >= bytesPerFrame) {
+                val want = minOf(remaining, buffer.size.toLong()).toInt()
+                // 必须按「整帧」对齐读，否则块边界会切在半个样本中间，左右声道互换。
+                val alignedWant = (want / bytesPerFrame) * bytesPerFrame
+                if (alignedWant <= 0) break
+                val read = raf.read(buffer, 0, alignedWant)
+                if (read <= 0) break
+                val alignedRead = (read / bytesPerFrame) * bytesPerFrame
+                val sampleCount = alignedRead / 2
+                val samples = ShortArray(sampleCount)
+                var s = 0
+                var b = 0
+                while (s < sampleCount && b + 1 < read) {
+                    // WAV 是小端 16bit：低字节在前。
+                    samples[s] = ((buffer[b].toInt() and 0xFF) or (buffer[b + 1].toInt() shl 8)).toShort()
+                    s += 1
+                    b += 2
+                }
+                onBlock(samples, sampleCount / header.channelCount)
+                remaining -= alignedRead
+                if (alignedRead < alignedWant) break
+            }
+        }
+    }
+
+    /** 从 WAV 里按段复制出一段单声道/多声道 PCM（切段写文件用）。 */
+    fun readRange(file: File, header: WavHeader, startFrame: Long, frameCount: Int): ShortArray {
+        if (frameCount <= 0) return ShortArray(0)
+        val bytesPerFrame = header.channelCount * (header.bitsPerSample / 8)
+        if (bytesPerFrame <= 0) return ShortArray(0)
+        val byteOffset = header.dataOffset + startFrame * bytesPerFrame
+        val byteCount = minOf(frameCount.toLong() * bytesPerFrame, header.dataOffset + header.dataBytes - byteOffset)
+        if (byteCount <= 0L) return ShortArray(0)
+        val sampleCount = (byteCount / 2).toInt()
+        val out = ShortArray(sampleCount)
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(byteOffset)
+            val buffer = ByteArray(byteCount.toInt())
+            var read = 0
+            while (read < buffer.size) {
+                val n = raf.read(buffer, read, buffer.size - read)
+                if (n <= 0) break
+                read += n
+            }
+            var s = 0
+            var b = 0
+            while (s < sampleCount && b + 1 < read) {
+                out[s] = ((buffer[b].toInt() and 0xFF) or (buffer[b + 1].toInt() shl 8)).toShort()
+                s += 1
+                b += 2
+            }
+            return if (s == sampleCount) out else out.copyOf(s)
+        }
+    }
+
+    /** 读整个 WAV 的 PCM 数据（16bit）。短音频与单测用；长音频请用 [forEachPcmBlock]。 */
     fun readPcm(file: File): Pair<WavHeader, ShortArray> {
         val header = readHeader(file)
         if (header.bitsPerSample != BITS_PER_SAMPLE) {
