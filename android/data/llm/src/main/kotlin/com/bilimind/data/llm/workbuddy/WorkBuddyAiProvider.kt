@@ -56,13 +56,17 @@ class WorkBuddyAiProvider(
         val bodyJson = buildChatBody(config, request)
         val url = WorkBuddyWire.url(WorkBuddyWire.PATH_CHAT)
 
-        val opened = openStreamWithAuthRetry(url, bodyJson)
-        if (opened is AppResult.Failure) {
-            emit(AiStreamEvent.Error(opened.error))
-            return@flow
-        }
+        // 必须用 when 而不是 `if (x is Failure) return`：Kotlin 的智能转换只对
+        // 正向分支（is Success）成立，否定式提前返回不会把类型收窄到 Success，
+        // 后面的 `.data` 会直接解析失败。
+        val response = when (val opened = openStreamWithAuthRetry(url, bodyJson)) {
+            is AppResult.Failure -> {
+                emit(AiStreamEvent.Error(opened.error))
+                return@flow
+            }
 
-        val response = opened.data
+            is AppResult.Success -> opened.data
+        }
         var usagePrompt: Int? = null
         var usageCompletion: Int? = null
         var failure: AppError? = null
@@ -166,10 +170,11 @@ class WorkBuddyAiProvider(
      * 取凭据。本地已知过期时先刷新，避免发一个必然 401 的请求。
      */
     private suspend fun obtainCredential(): AppResult<WbCredential> {
-        val first = auth.loadCredential()
-        if (first is AppResult.Failure) return first
+        val cached = when (val first = auth.loadCredential()) {
+            is AppResult.Failure -> return first
+            is AppResult.Success -> first.data
+        } ?: return AppResult.Failure(noCredentialError())
 
-        val cached = first.data ?: return AppResult.Failure(noCredentialError())
         if (!cached.isExpired()) return AppResult.Success(cached)
 
         AppLogger.i(TAG, "凭据已过期，先刷新再请求")
@@ -183,10 +188,11 @@ class WorkBuddyAiProvider(
             is AppResult.Success -> Unit
         }
 
-        val reloaded = auth.loadCredential()
-        if (reloaded is AppResult.Failure) return reloaded
+        val credential = when (val reloaded = auth.loadCredential()) {
+            is AppResult.Failure -> return reloaded
+            is AppResult.Success -> reloaded.data
+        } ?: return AppResult.Failure(noCredentialError())
 
-        val credential = reloaded.data ?: return AppResult.Failure(noCredentialError())
         return AppResult.Success(credential)
     }
 
@@ -204,20 +210,23 @@ class WorkBuddyAiProvider(
         url: String,
         bodyJson: String,
     ): AppResult<WbStreamResponse> {
-        val credentialResult = obtainCredential()
-        if (credentialResult is AppResult.Failure) return credentialResult
-
-        val credential = credentialResult.data
+        val credential = when (val credentialResult = obtainCredential()) {
+            is AppResult.Failure -> return credentialResult
+            is AppResult.Success -> credentialResult.data
+        }
         val firstAttempt = http.streamChat(url, headersFor(credential), bodyJson)
-        if (firstAttempt is AppResult.Success) return firstAttempt
+        val firstError = when (firstAttempt) {
+            is AppResult.Success -> return firstAttempt
+            is AppResult.Failure -> firstAttempt.error
+        }
 
-        if (!isAuthExpired(firstAttempt.error)) return firstAttempt
+        if (!isAuthExpired(firstError)) return AppResult.Failure(firstError)
 
         AppLogger.w(TAG, "上游判定鉴权失效，刷新后重试一次")
-        val refreshed = refreshAndReload()
-        if (refreshed is AppResult.Failure) return refreshed
-
-        val retryCredential = refreshed.data
+        val retryCredential = when (val refreshed = refreshAndReload()) {
+            is AppResult.Failure -> return refreshed
+            is AppResult.Success -> refreshed.data
+        }
         return http.streamChat(url, headersFor(retryCredential), bodyJson)
     }
 
