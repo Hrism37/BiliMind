@@ -22,6 +22,9 @@ import sys
 
 REPO = "Hrism37/BiliMind"
 BRANCH = "main"
+# git fetch 到 github.com 也会超时，所以把上次推送成功后的远端 sha 记在本地，
+# 用它判断"本地是否还有未推送的改动"，而不是依赖 origin/main 引用。
+BASE_FILE = ".git/remote-base-sha"
 
 
 def sh(*args: str, check: bool = True) -> str:
@@ -29,6 +32,19 @@ def sh(*args: str, check: bool = True) -> str:
     if check and p.returncode != 0:
         raise SystemExit(f"命令失败: {' '.join(args)}\n{p.stderr}")
     return p.stdout
+
+
+def read_base() -> str:
+    try:
+        with open(BASE_FILE, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+
+def write_base(sha: str) -> None:
+    with open(BASE_FILE, "w", encoding="utf-8") as f:
+        f.write(sha)
 
 
 def gh(*args: str, input_data: str | None = None, check: bool = True) -> str:
@@ -169,10 +185,10 @@ def main() -> int:
     )
     print(f"已推送 {BRANCH} -> {new_commit[:7]}")
 
-    # 本地对齐到远端真实提交，避免下次重复上传同一批文件。
-    # 用 reset --soft：本地文件内容与远端一致，只是 commit 对象换了。
-    sh("git", "fetch", "origin", BRANCH, check=False)
-    sh("git", "reset", "--soft", f"origin/{BRANCH}", check=False)
+    # 记下远端真实 sha。不能用 git fetch/reset 对齐：github.com 的 git 传输在这台机器上
+    # 经常超时（GnuTLS recv error），reset --soft 到 origin/main 会失败。
+    # 内容已经通过 API 保证一致，只是本地 commit 对象的 sha 与远端不同，这不影响后续推送。
+    write_base(new_commit)
     return 0
 
 
