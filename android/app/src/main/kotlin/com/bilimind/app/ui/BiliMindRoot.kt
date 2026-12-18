@@ -99,6 +99,9 @@ fun BiliMindRoot(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val prefs by graph.preferencesStore.preferences.collectAsStateWithLifecycle(
+        initialValue = com.bilimind.core.common.repo.UserPreferences(),
+    )
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
@@ -174,7 +177,7 @@ fun BiliMindRoot(
                         navigateTab(BottomTab.Home)
                     } else {
                         // 情况 A：确认是 B站链接 → 解析详情页（默认遵循上次模式）。
-                        navController.navigate(Routes.parse(raw))
+                        navController.navigate(Routes.parse(raw, prefs.lastParseMode))
                     }
                 }) {
                     Text(
