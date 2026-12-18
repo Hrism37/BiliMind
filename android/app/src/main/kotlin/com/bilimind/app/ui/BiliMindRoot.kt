@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -27,11 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -208,10 +211,10 @@ fun BiliMindRoot(
     val extra = LocalBiliMindExtra.current
 
     Scaffold(
-        containerColor = extra.background,
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(containerColor = extra.surface) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     BottomTab.entries.forEach { tab ->
                         val selected = currentRoute == tab.route
                         NavigationBarItem(
@@ -220,11 +223,11 @@ fun BiliMindRoot(
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(stringResource(tab.labelRes)) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = extra.accent,
-                                selectedTextColor = extra.accent,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
                                 unselectedIconColor = extra.textSecondary,
                                 unselectedTextColor = extra.textSecondary,
-                                indicatorColor = extra.accentContainer,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                             ),
                         )
                     }
@@ -327,8 +330,7 @@ fun BiliMindRoot(
                 val editId = entry.arguments?.getString("id").orEmpty()
                 val state by modelsViewModel.uiState.collectAsStateWithLifecycle()
                 val initial: AiProviderConfig? = state.providers.firstOrNull { it.id == editId }
-                val editExtra = LocalBiliMindExtra.current
-                androidx.compose.foundation.layout.Box(modifier = Modifier.padding(editExtra.space)) {
+                androidx.compose.foundation.layout.Box(modifier = Modifier.padding(16.dp)) {
                     ModelEditScreen(
                         initial = initial,
                         keyInputEpoch = state.keyInputEpoch,
@@ -352,16 +354,23 @@ fun BiliMindRoot(
             // ------------------------------------------------------------------ 解析详情
             composable(
                 route = Routes.PARSE,
-                arguments = listOf(navArgument("raw") { type = NavType.StringType }),
+                arguments = listOf(
+                    navArgument("raw") { type = NavType.StringType },
+                    navArgument("mode") {
+                        type = NavType.StringType
+                        defaultValue = ParseMode.TEXT_ONLY.name
+                    },
+                ),
             ) { entry ->
                 val rawInput = entry.arguments?.getString("raw").orEmpty().let(Uri::decode)
+                val routeMode = runCatching {
+                    ParseMode.valueOf(entry.arguments?.getString("mode") ?: "")
+                }.getOrDefault(ParseMode.TEXT_ONLY)
                 val vm: ParseViewModel = viewModel(
                     factory = viewModelFactory { ParseViewModel(graph.videoRepository) },
                 )
-                val prefs by graph.preferencesStore.preferences.collectAsStateWithLifecycle(
-                    initialValue = com.bilimind.core.common.repo.UserPreferences(),
-                )
-                var mode by remember(entry.id) { mutableStateOf(prefs.lastParseMode) }
+                // 路由携带的 mode 优先（首页切到 AI 模式发起解析时）；没有/非法时回退到上次偏好。
+                var mode by remember(entry.id) { mutableStateOf(routeMode) }
                 ParseRoute(
                     viewModel = vm,
                     rawInput = rawInput,
@@ -523,13 +532,14 @@ private object Routes {
     const val SETTINGS = "settings"
     const val MODELS = "models"
     const val MODEL_EDIT = "models/edit?id={id}"
-    const val PARSE = "parse/{raw}"
+    const val PARSE = "parse/{raw}?mode={mode}"
     const val PREPARE = "prepare/{bvid}/{partId}?mode={mode}"
     const val TRANSCRIPT = "transcript/{bvid}/{partId}"
     const val SUMMARY = "summary/{bvid}?partId={partId}"
     const val CHAT = "chat/{bvid}?partId={partId}"
 
-    fun parse(raw: String): String = "parse/${Uri.encode(raw)}"
+    fun parse(raw: String, mode: ParseMode): String =
+        "parse/${Uri.encode(raw)}?mode=${mode.name}"
 
     fun modelEdit(id: String?): String =
         if (id.isNullOrBlank()) "models/edit" else "models/edit?id=${Uri.encode(id)}"
