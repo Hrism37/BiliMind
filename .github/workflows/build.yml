@@ -99,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee /tmp/test.log
+          ./gradlew --no-daemon --stacktrace --continue testDebugUnitTest 2>&1 | tee /tmp/test.log
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
 

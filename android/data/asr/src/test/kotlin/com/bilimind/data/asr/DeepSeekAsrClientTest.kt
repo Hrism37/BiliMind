@@ -221,7 +221,7 @@ class DeepSeekAsrClientTest {
         assertFalse(request.url.toString().contains("sk-test-secret-key"))
 
         val body = request.body ?: throw AssertionError("请求缺少 body")
-        val contentType = body.contentType?.toString().orEmpty()
+        val contentType = body.contentType()?.toString().orEmpty()
         assertTrue("contentType=$contentType", contentType.startsWith("multipart/form-data"))
 
         val buffer = Buffer()
