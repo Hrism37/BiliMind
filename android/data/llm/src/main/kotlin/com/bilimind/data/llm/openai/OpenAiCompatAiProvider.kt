@@ -568,7 +568,16 @@ private fun contentText(element: JsonElement?): String? = when (element) {
     is JsonNull -> null
     is JsonPrimitive -> element.contentOrNull?.takeIf { it.isNotEmpty() }
     is JsonArray -> element.asSequence()
-        .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { part -> part.isNotEmpty() } }
+        .mapNotNull { part ->
+            // 数组元素既可能是纯字符串，也可能是 `{type:"text", text:"..."}` 对象。
+            val text = when (part) {
+                is JsonObject -> (part["text"] as? JsonPrimitive)?.contentOrNull
+                    ?: (part["content"] as? JsonPrimitive)?.contentOrNull
+                is JsonPrimitive -> part.contentOrNull
+                else -> null
+            }
+            text?.takeIf { it.isNotEmpty() }
+        }
         .joinToString("")
         .takeIf { it.isNotEmpty() }
     else -> null

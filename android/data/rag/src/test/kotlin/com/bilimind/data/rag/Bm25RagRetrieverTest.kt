@@ -318,18 +318,17 @@ class Bm25RagRetrieverTest {
 
     @Test
     fun `纯停用词问句退回未过滤词元而不是直接返回空`() = runBlocking {
-        // 「这个视频讲了什么」切完是 2-gram：这个/个视/视频/频讲/讲了/了什/什么，
-        // 其中「这个」「什么」是停用词，但还有「视频」等内容词 —— 不会被全部过滤。
-        // 真正会全空的是更极端的问句，这里用「这个什么」验证兜底路径确实被走到。
-        val repo = FakeTranscriptRepository(listOf(segment("s1", "讲了什么内容呢", start = 0)))
+        // 「怎么」单独成句时切完只有 1 个 2-gram，且它在停用词表里——过滤后为空。
+        // 此时应退回 tokenizeRaw 的原始词元（兜底），而不是空列表。
+        val repo = FakeTranscriptRepository(listOf(segment("s1", "遇到问题怎么处理", start = 0)))
         val retriever = Bm25RagRetriever(repo, unconfinedDispatchers)
 
-        val tokens = retriever.resolveScoringTokens("这个什么")
-        assertTrue("不应返回空词元", tokens.isNotEmpty())
-        // 过滤后为空 → 退回 tokenizeRaw 的结果，两者应完全一致。
-        assertEquals(Tokenizer.tokenizeRaw("这个什么"), tokens)
+        val question = "怎么"
+        val tokens = retriever.resolveScoringTokens(question)
+        assertEquals(listOf("怎么"), tokens)
+        assertEquals(Tokenizer.tokenizeRaw(question), tokens)
 
-        val hits = retriever.retrieve("BV1", "这个什么", 10)
+        val hits = retriever.retrieve("BV1", question, 10)
         // 兜底后能捞出候选（虽然排序质量有限），而不是断言「没有相关内容」。
         assertTrue("兜底路径应能捞出候选", hits.isNotEmpty())
     }

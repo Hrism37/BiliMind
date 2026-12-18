@@ -249,7 +249,7 @@ class DownloadPresentationTest {
     @Test
     fun `排队但已带上 Range 结论时按真实结论显示`() {
         assertEquals(
-            "分块并发 ×2",
+            "分块并发 ×4",
             downloadModeLabel(
                 state = DownloadState.WAITING,
                 rangeSupported = true,

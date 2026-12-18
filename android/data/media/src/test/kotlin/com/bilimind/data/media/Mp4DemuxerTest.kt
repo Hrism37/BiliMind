@@ -457,7 +457,7 @@ class Mp4DemuxerTest {
         // ftyp 24 + moov 187 = 211 → moof；moof 84B；payload 303；dataOffset = 92。
         val trakBytes = trak(stbl(stsd(mp4a(asc48Stereo))))
         assertEquals(171, trakBytes.size)
-        val moovLarge = u32(1) + ascii("moov") + u64((8 + trakBytes.size).toLong()) + trakBytes
+        val moovLarge = u32(1) + ascii("moov") + u64((16 + trakBytes.size).toLong()) + trakBytes
         assertEquals(187, moovLarge.size)
         val moof = moof(
             traf(
@@ -512,7 +512,7 @@ class Mp4DemuxerTest {
 
     @Test
     fun plainMp4MultiRunStscAndSttsSpreadAcrossChunks() {
-        // stsc：chunk1 装 2 帧、chunk2/3 各装 1 帧？不：stsc[(1,2),(3,1)] → chunk1、chunk2 各 2 帧，chunk3 1 帧。
+        // stsc[(1,2),(3,1)]：chunk1、chunk2 各装 2 帧，chunk3 装 1 帧。
         // moov 319 → mdat 343，payload 351；chunk 偏移 351/356/365。
         val stbl = stbl(
             stsd(mp4a(asc48Stereo)),

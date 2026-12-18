@@ -258,7 +258,7 @@ class WorkBuddyAiProvider(
  *
  * 三个硬性约束（都来自实测协议，不要"顺手优化"）：
  * 1. `stream` 恒为 `true`——上游不接受 false。
- * 2. `max_tokens` 用配置里的值，不能再放大：超了会被 11101 拒。
+ * 2. `max_tokens` 以配置值为上限（请求可以更小、不能放大）：超了会被 11101 拒。
  * 3. system 消息必须合并（见 [mergeSystemMessages]）。
  */
 internal fun buildChatBody(config: AiProviderConfig, request: AiChatRequest): String {
@@ -281,11 +281,23 @@ internal fun buildChatBody(config: AiProviderConfig, request: AiChatRequest): St
         // 而配置对象是长期存在的（来自 Room），不该被一次临时选择改写。
         put("model", request.modelId.ifBlank { config.modelId })
         put("messages", messageArray)
+        // 采样参数优先用本次请求指定的值；请求侧留空/非法才回落配置。
+        // max_tokens 仍以配置值为上限（上游超限会回 11101），请求只能更小不能更大。
         put("stream", true)
-        put("temperature", config.temperature)
-        put("max_tokens", config.maxOutputTokens)
+        put("temperature", request.temperature.coerceIn(0.0, 2.0))
+        put("max_tokens", maxTokens(config, request))
     }
     return body.toString()
+}
+
+private fun maxTokens(config: AiProviderConfig, request: AiChatRequest): Int {
+    val configured = config.maxOutputTokens
+    val requested = request.maxOutputTokens
+    return when {
+        requested <= 0 -> configured
+        configured <= 0 -> requested
+        else -> minOf(requested, configured)
+    }
 }
 
 /**

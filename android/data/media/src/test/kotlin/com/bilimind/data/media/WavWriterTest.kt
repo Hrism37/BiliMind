@@ -128,7 +128,8 @@ class WavWriterTest {
             assertEquals(44, placeholder.size)
             assertEquals(36L, le32(placeholder, 4))
             assertEquals(0L, le32(placeholder, 40))
-            assertEquals(44L, sink.bytesWritten)
+            // bytesWritten 统计的是 PCM 数据字节，不含 44 字节头。
+            assertEquals(0L, sink.bytesWritten)
             val before = WavWriter.readHeader(tmp)
             assertEquals(44L, before.dataOffset)
             assertEquals(0L, before.dataBytes)
