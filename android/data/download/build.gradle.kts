@@ -20,6 +20,10 @@ android {
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
 
+    // AGP 默认只认 src/test/java，本工程单测统一放 src/test/kotlin；
+    // 不显式登记的话测试源码会被静默忽略（构建成功但一个用例都不跑）。
+    sourceSets["test"].java.srcDirs("src/test/kotlin")
+
     buildFeatures {
         buildConfig = false
     }
@@ -37,4 +41,5 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.work.runtime.ktx)
+    testImplementation(libs.junit)
 }

@@ -473,7 +473,7 @@ private fun transcriptSourceLabel(source: TranscriptSource): String = when (sour
 }
 
 /**
- * 轻量 Markdown 行渲染器：只认 `#/##/###` 标题、`-/*` 列表和普通段落，其余原样当正文。
+ * 轻量 Markdown 行渲染器：只认 `#/##/###` 标题、`-` / `*` 列表和普通段落，其余原样当正文。
  *
  * 用途：① 流式输出阶段的实时预览；② Done 态 sectionsJson 解析失败时的回退渲染。
  * 为什么不用完整 Markdown 库：总结由固定提示词产出、结构受控；只为两种场景引第三方解析器不划算，
