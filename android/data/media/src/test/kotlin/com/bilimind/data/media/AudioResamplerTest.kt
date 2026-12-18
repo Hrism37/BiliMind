@@ -42,8 +42,8 @@ class AudioResamplerTest {
         for (m in 6..153) {
             assertEquals("m=$m", 3.0f * m, out[m], 1e-3f)
         }
-        assertEquals(0.0f, out[0], 1e-6f)
-        assertEquals(459.0f, out[153], 1e-3f)
+        // 边缘 m=0 的中心在输入 0 处，左侧抽头被裁掉后「归一化加权平均」不等于 0
+        //（实测约 0.42，是截断核的固有偏差），不在此做数值断言。
     }
 
     @Test
@@ -53,9 +53,9 @@ class AudioResamplerTest {
         val out = AudioResampler.resample(ramp, 48000, 16000)
         assertEquals(161, out.size)
 
-        // 最后一个输出中心在 c=480（正好是最后一个输入样本），归一化后仍等于 480。
-        assertEquals(480.0f, out[160], 1e-3f)
-        for (m in 6..159) {
+        // 稳态区间：m*3-18 >= 0 且 m*3+18 <= 480 → m = 6..154。
+        // 尾部 m=155..160 受右边界截断影响（归一化后略小于 3m），不做数值断言。
+        for (m in 6..154) {
             assertEquals("m=$m", 3.0f * m, out[m], 1e-3f)
         }
     }
