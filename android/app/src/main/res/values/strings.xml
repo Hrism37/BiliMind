@@ -10,7 +10,18 @@
 
     <!-- 底部导航 -->
     <string name="nav_home">首页</string>
+    <string name="nav_library">资料库</string>
     <string name="nav_downloads">下载</string>
     <string name="nav_models">模型</string>
     <string name="nav_settings">设置</string>
+
+    <!-- 快捷设置磁贴 + 剪贴板确认 -->
+    <string name="tile_label">B站解析</string>
+    <string name="tile_confirm_title">检测到 B站链接</string>
+    <string name="tile_confirm_body">解析 %1$s？</string>
+    <string name="tile_confirm_parse">解析</string>
+    <string name="tile_confirm_cancel">取消</string>
+    <string name="tile_suspicious_hint">剪贴板里像是 B站内容，请确认链接后再解析。</string>
+    <string name="tile_suspicious_title">剪贴板里像是 B站内容</string>
+    <string name="tile_suspicious_edit">去首页修改</string>
 </resources>

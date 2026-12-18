@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  快捷设置磁贴图标：U 形磁铁（24dp，系统自行着色）。
+  路径语言与启动图标一致：U 形磁体 + 两端极靴。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,4 L7,12 A5,5 0 0,0 17,12 L17,4 L14,4 L14,12 A2,2 0 0,1 10,12 L10,4 Z" />
+</vector>

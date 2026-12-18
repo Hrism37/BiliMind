@@ -2,7 +2,6 @@ package com.bilimind.feature.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,207 +16,487 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.model.VideoInfo
+import com.bilimind.core.common.repo.ParseMode
+import com.bilimind.core.ui.component.EmptyState
+import com.bilimind.core.ui.component.ErrorCallout
+import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.PillTone
+import com.bilimind.core.ui.component.ReadingColumn
+import com.bilimind.core.ui.component.SectionLabel
+import com.bilimind.core.ui.component.StatusPill
+import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.theme.IconSize
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 
 /**
- * 首页订阅入口：把 [HomeViewModel] 的状态接到界面。
+ * 首页路由入口。
  *
- * route 与 screen 分开的理由：screen 只吃数据 + 回调，
- * 后续做 UI 测试时可以直接喂各种状态，不必构造 ViewModel 与调度器。
+ * 界面本身不碰剪贴板与导航：读剪贴板由 `:app` 通过 [onPaste] 注入（返回 null 或空白表示
+ * 剪贴板没有可粘贴的文字），跳转由 [onOpenVideo] / [onOpenSearch] / [onOpenSettings]
+ * 与 [onParse] 注入，这样 feature 模块不需要 Context，也方便单测直接驱动 [HomeScreen]。
+ *
+ * @param onPaste 读取剪贴板文本；由上层实现（例如 Compose 的 LocalClipboardManager）。
+ * @param onParse 通过校验后的 `(输入, 当前模式)`；`:app` 据此进入解析页并把模式带过去。
+ * @param onOpenVideo 点击「最近处理」某一行；参数是 `bvid`，`:app` 据此决定去解析/总结/阅读页。
  */
 @Composable
 fun HomeRoute(
     viewModel: HomeViewModel,
     onOpenVideo: (videoId: String) -> Unit,
-    onPasteLink: (rawInput: String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onPaste: () -> String?,
+    onParse: (rawInput: String, mode: ParseMode) -> Unit,
+    prefillInput: String? = null,
+    prefillNonce: Long = 0L,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     HomeScreen(
         state = state,
         onOpenVideo = onOpenVideo,
+        onOpenSearch = onOpenSearch,
+        onOpenSettings = onOpenSettings,
+        onPaste = onPaste,
+        onParse = onParse,
+        onSelectMode = viewModel::selectMode,
         onRequestDelete = viewModel::requestDelete,
         onCancelDelete = viewModel::cancelDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissError = viewModel::dismissError,
-        onPasteLink = onPasteLink,
+        prefillInput = prefillInput,
+        prefillNonce = prefillNonce,
     )
 }
 
 /**
- * 首页。
+ * 首页：输入链接 → 选解析模式 → 解析；下方是最近处理列表。
  *
- * 视觉重心只有一个：「粘贴链接」入口——它是这个应用唯一的动作。
- * 最近列表是次要信息，所以放在下方，空态时整块让给引导。
+ * 列表用「行 + 细线」而不是卡片：封面 96×54、标题两行、元信息一行，
+ * 磁石青只出现在主按钮、当前选中的模式与选中标记上。
  */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     onOpenVideo: (videoId: String) -> Unit,
-    onRequestDelete: (VideoInfo) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onPaste: () -> String?,
+    onParse: (rawInput: String, mode: ParseMode) -> Unit,
+    onSelectMode: (mode: ParseMode) -> Unit,
+    onRequestDelete: (video: VideoInfo) -> Unit,
     onCancelDelete: () -> Unit,
     onConfirmDelete: (deleteLocalFiles: Boolean) -> Unit,
     onDismissError: () -> Unit,
-    onPasteLink: (rawInput: String) -> Unit,
+    prefillInput: String? = null,
+    prefillNonce: Long = 0L,
 ) {
     val extra = LocalBiliMindExtra.current
-    var showLinkSheet by remember { mutableStateOf(false) }
+    // 输入与校验错误随重组保存：切到后台再回来不该把用户刚粘贴的链接清掉。
+    // 错误用空串表示「没有错误」而不是 String?，避免 rememberSaveable 对 null 的取值歧义。
+    var input by rememberSaveable { mutableStateOf("") }
+    var inputError by rememberSaveable { mutableStateOf("") }
 
-    Column(
+    // 快捷设置磁贴里「可疑内容」的分支：把原文预填进输入框由用户修改。
+    // 用 nonce 而不是 prefillInput 做 key：同一条可疑文本重复点磁贴也要能再次预填。
+    LaunchedEffect(prefillNonce) {
+        if (prefillNonce != 0L && !prefillInput.isNullOrBlank()) {
+            input = prefillInput
+            inputError = ""
+        }
+    }
+
+    val handlePaste: () -> Unit = {
+        val pasted = onPaste()
+        if (pasted.isNullOrBlank()) {
+            inputError = "剪贴板里没有可粘贴的文字"
+        } else {
+            // 从分享文案里复制来的链接常带首尾空白与换行，粘贴时就地归一化。
+            input = pasted.trim()
+            inputError = ""
+        }
+    }
+
+    val handleSubmit: () -> Unit = {
+        val trimmed = input.trim()
+        // 空白输入按钮本身是禁用的，这里再挡一次：软键盘的「前往」也能触发提交。
+        if (trimmed.isNotEmpty()) {
+            val problem = validateLinkInput(trimmed)
+            if (problem != null) {
+                // 明显不是链接的输入在本地拦下，省掉一次必然失败的联网；
+                // 格式正确但解析失败的，交给解析页展示真实的后端错误。
+                inputError = problem
+            } else {
+                inputError = ""
+                onParse(trimmed, state.mode)
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // ---- 顶部：应用名 + 粘贴入口 ----
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.xl, vertical = Space.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "BiliMind",
-                style = MaterialTheme.typography.headlineSmall,
-                color = extra.textPrimary,
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopBar(
+                title = "BiliMind",
+                actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "搜索",
+                            tint = extra.textPrimary,
+                            modifier = Modifier.size(IconSize.lg),
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "设置",
+                            tint = extra.textPrimary,
+                            modifier = Modifier.size(IconSize.lg),
+                        )
+                    }
+                },
             )
-            Spacer(Modifier.weight(1f))
-            // TODO 抽取到 strings.xml（资源尚未铺开，先硬编码中文）
-            TextButton(onClick = { showLinkSheet = true }) {
-                Text("粘贴链接")
-            }
-        }
-
-        // ---- 错误条：只占一行，不遮住内容 ----
-        val error = state.error
-        if (error != null) {
-            Row(
+            ReadingColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Space.xl)
-                    .clip(RoundedCornerShape(Radius.md))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(horizontal = Space.md, vertical = Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
+                    .weight(1f),
             ) {
-                Text(
-                    text = error.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onDismissError) { Text("知道了") }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = Space.xxl),
+                ) {
+                    item(key = "editor") {
+                        HomeEditor(
+                            input = input,
+                            inputError = inputError.ifEmpty { null },
+                            mode = state.mode,
+                            onInputChange = {
+                                input = it
+                                // 用户开始改输入就撤掉上一次的错误提示，避免旧错误挂在新内容旁边。
+                                if (inputError.isNotEmpty()) inputError = ""
+                            },
+                            onPaste = handlePaste,
+                            onSelectMode = onSelectMode,
+                            onSubmit = handleSubmit,
+                        )
+                    }
+
+                    val error = state.error
+                    if (error != null) {
+                        item(key = "error") {
+                            HomeErrorBlock(
+                                error = error,
+                                onDismiss = onDismissError,
+                            )
+                        }
+                    }
+
+                    item(key = "recent-label") {
+                        SectionLabel(
+                            text = "最近处理",
+                            modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                        )
+                    }
+
+                    when {
+                        state.loading && state.videos.isEmpty() -> {
+                            item(key = "loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = Space.xxl),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        state.videos.isEmpty() -> {
+                            item(key = "empty") {
+                                EmptyState(
+                                    title = "还没有处理记录",
+                                    body = "粘贴一个 B站链接，解析过的视频会出现在这里。",
+                                )
+                            }
+                        }
+
+                        else -> {
+                            itemsIndexed(
+                                items = state.videos,
+                                key = { _, video -> video.bvid },
+                            ) { index, video ->
+                                RecentVideoRow(
+                                    video = video,
+                                    onClick = { onOpenVideo(video.bvid) },
+                                    onLongClick = { onRequestDelete(video) },
+                                )
+                                if (index < state.videos.lastIndex) {
+                                    HairlineDivider()
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(Space.md))
-        }
-
-        when {
-            // 首次加载还没有任何数据时才显示整屏加载；已有数据时刷新不该闪烁。
-            state.loading && state.videos.isEmpty() -> LoadingState(Modifier.weight(1f))
-            state.videos.isEmpty() -> EmptyState(
-                onClick = { showLinkSheet = true },
-                modifier = Modifier.weight(1f),
-            )
-            else -> RecentList(
-                videos = state.videos,
-                onOpenVideo = onOpenVideo,
-                onRequestDelete = onRequestDelete,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 
-    if (showLinkSheet) {
-        LinkInputSheet(
-            onDismiss = { showLinkSheet = false },
-            onSubmit = { rawInput ->
-                showLinkSheet = false
-                onPasteLink(rawInput)
-            },
-        )
-    }
-
-    val pendingDelete = state.pendingDelete
-    if (pendingDelete != null) {
+    state.pendingDelete?.let { video ->
         DeleteConfirmDialog(
-            video = pendingDelete,
-            onCancel = onCancelDelete,
+            video = video,
+            onDismiss = onCancelDelete,
             onConfirm = onConfirmDelete,
         )
     }
 }
 
-// ---------------------------------------------------------------------------
-// 列表
-// ---------------------------------------------------------------------------
-
+/**
+ * 首页上半部分：标题、链接输入 + 行内粘贴、模式二选一、解析主按钮。
+ *
+ * 模式两项是并排的两个可选项（胶囊 + 副说明），不是两张卡片：
+ * 选项之间只靠磁石青胶囊、选中勾与说明文字的颜色区分，不加边框和底色。
+ */
 @Composable
-private fun RecentList(
-    videos: List<VideoInfo>,
-    onOpenVideo: (String) -> Unit,
-    onRequestDelete: (VideoInfo) -> Unit,
-    modifier: Modifier = Modifier,
+private fun HomeEditor(
+    input: String,
+    inputError: String?,
+    mode: ParseMode,
+    onInputChange: (String) -> Unit,
+    onPaste: () -> Unit,
+    onSelectMode: (ParseMode) -> Unit,
+    onSubmit: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = Space.xl,
-            end = Space.xl,
-            bottom = Space.xxl,
-        ),
-        verticalArrangement = Arrangement.spacedBy(Space.md),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Space.lg),
     ) {
-        item {
+        Text(
+            text = "解析一个视频",
+            style = MaterialTheme.typography.headlineSmall,
+            color = extra.textPrimary,
+        )
+        Spacer(modifier = Modifier.height(Space.md))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInputChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                placeholder = {
+                    Text(
+                        text = "粘贴 B站链接、BV 号或分享文案",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                isError = inputError != null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                shape = RoundedCornerShape(Radius.md),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = extra.textPrimary,
+                    unfocusedTextColor = extra.textPrimary,
+                    errorTextColor = extra.textPrimary,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = extra.hairline,
+                    errorBorderColor = MaterialTheme.colorScheme.error,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
+            )
+            Spacer(modifier = Modifier.width(Space.xs))
+            TextButton(onClick = onPaste) {
+                Text(
+                    text = "粘贴",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        if (inputError != null) {
             Text(
-                text = "最近解析",
-                style = MaterialTheme.typography.titleSmall,
-                color = extra.textSecondary,
+                text = inputError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = Space.xs),
             )
         }
-        items(items = videos, key = { it.bvid }) { video ->
-            VideoCard(
-                video = video,
-                onClick = { onOpenVideo(video.bvid) },
-                onLongClick = { onRequestDelete(video) },
+
+        Spacer(modifier = Modifier.height(Space.xl))
+
+        SectionLabel(text = "解析模式")
+        Spacer(modifier = Modifier.height(Space.sm))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            ModeOption(
+                modifier = Modifier.weight(1f),
+                label = parseModeLabel(ParseMode.TEXT_ONLY),
+                description = parseModeDescription(ParseMode.TEXT_ONLY),
+                selected = mode == ParseMode.TEXT_ONLY,
+                // 仅转文字始终是中性胶囊：它不是「更智能」的那个选项，磁石青留给 AI 模式与选中勾。
+                tone = PillTone.NEUTRAL,
+                onClick = { onSelectMode(ParseMode.TEXT_ONLY) },
+            )
+            ModeOption(
+                modifier = Modifier.weight(1f),
+                label = parseModeLabel(ParseMode.AI),
+                description = parseModeDescription(ParseMode.AI),
+                selected = mode == ParseMode.AI,
+                tone = if (mode == ParseMode.AI) PillTone.ACCENT else PillTone.NEUTRAL,
+                onClick = { onSelectMode(ParseMode.AI) },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(Space.lg))
+
+        Button(
+            onClick = onSubmit,
+            enabled = input.isNotBlank(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(Radius.lg),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = extra.hairline,
+                disabledContentColor = extra.textTertiary,
+            ),
+        ) {
+            Text(
+                text = "解析",
+                style = MaterialTheme.typography.labelLarge,
             )
         }
     }
 }
 
 /**
- * 单个视频卡片。
+ * 单个解析模式选项。
  *
- * 长按删除而不是每行挂一个删除按钮：小屏上按钮会挤压标题的可用宽度，
- * 而删除是低频且不可逆的操作，藏在长按里能降低误触。
+ * [selected] 用「勾 + 说明文字颜色」表达，[tone] 单独传入是为了让「仅转文字」保持中性胶囊：
+ * 选中态的无障碍信息由 `selectable(role = RadioButton)` 提供，勾本身对读屏隐藏，避免重复播报。
+ */
+@Composable
+private fun ModeOption(
+    label: String,
+    description: String,
+    selected: Boolean,
+    tone: PillTone,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(Radius.md))
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(vertical = Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            StatusPill(text = label, tone = tone)
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(IconSize.sm),
+                )
+            }
+        }
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (selected) extra.textSecondary else extra.textTertiary,
+        )
+    }
+}
+
+/**
+ * 最近处理的一行：96×54 封面 + 标题（最多两行）+ 元信息。
+ *
+ * 点击进解析/总结页由 [onClick] 交给路由层决定；长按等同于删除入口，弹二次确认。
+ * 没有「更多」菜单，避免首页多一层交互；删除入口对读屏不友好，所以同时把长按语义
+ * 写进 [onLongClickLabel]，并保留点击为默认操作。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VideoCard(
+private fun RecentVideoRow(
     video: VideoInfo,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -226,189 +505,198 @@ private fun VideoCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.lg))
-            .background(MaterialTheme.colorScheme.surface)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(Space.sm),
-        horizontalArrangement = Arrangement.spacedBy(Space.md),
-    ) {
-        // 固定 16:9 的封面占位：没有封面时也保留同样尺寸，列表不会跳动。
-        Box(
-            modifier = Modifier
-                .width(112.dp)
-                .height(63.dp)
-                .clip(RoundedCornerShape(Radius.md))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            val cover = video.coverUrl
-            if (!cover.isNullOrBlank()) {
-                AsyncImage(
-                    model = cover,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            // 时长压在封面右下角：和 B 站一致，用户不用再扫一遍右侧文字。
-            Text(
-                text = formatDuration(video.durationMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(3.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .padding(horizontal = 3.dp, vertical = 1.dp),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onClickLabel = "打开视频",
+                onLongClickLabel = "删除记录",
             )
-        }
+            .padding(vertical = Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RecentCover(coverUrl = video.coverUrl, durationMs = video.durationMs)
+        Spacer(modifier = Modifier.width(Space.md))
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = video.title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleMedium,
                 color = extra.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = video.ownerName,
-                style = MaterialTheme.typography.labelSmall,
-                color = extra.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // 观看进度：`VideoInfo` 目前没有播放进度字段（见报告里的契约缺口），
-            // 所以这里不做假进度条。等模型补上 progressPlayedMs 再来渲染。
-            if (video.parts.size > 1) {
+            val metaLine = recentMetaLine(video)
+            if (metaLine.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(Space.xs))
                 Text(
-                    text = "${video.parts.size} 个分 P",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extra.textTertiary,
+                    text = metaLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.textSecondary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// 空态 / 加载
-// ---------------------------------------------------------------------------
-
+/** 封面缩略图；时长只有在 > 0 时才叠在右下角（0 表示上游没取到，不是「0 秒」）。 */
 @Composable
-private fun EmptyState(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun RecentCover(coverUrl: String?, durationMs: Long) {
     val extra = LocalBiliMindExtra.current
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.md),
-            modifier = Modifier.padding(horizontal = Space.xl),
-        ) {
-            Text(
-                text = "还没有解析记录",
-                style = MaterialTheme.typography.titleMedium,
-                color = extra.textPrimary,
+    Box(
+        modifier = Modifier
+            .size(width = 96.dp, height = 54.dp)
+            .clip(RoundedCornerShape(Radius.sm))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (coverUrl.isNullOrBlank()) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = extra.textTertiary,
+                modifier = Modifier.size(IconSize.lg),
             )
-            Text(
-                text = "把 B站链接、BV 号，或者干脆整段分享文案粘进来就行。",
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
-                textAlign = TextAlign.Center,
+        } else {
+            AsyncImage(
+                model = coverUrl,
+                // 封面是装饰性信息：标题已在同一行被读屏朗读，重复描述只会增加噪音。
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
-            Spacer(Modifier.height(Space.xs))
-            Button(
-                onClick = onClick,
+        }
+        if (durationMs > 0L) {
+            Text(
+                text = formatDuration(durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(Radius.lg),
-            ) {
-                Text("粘贴一个链接")
-            }
+                    .align(Alignment.BottomEnd)
+                    .padding(Space.xs)
+                    .background(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        shape = RoundedCornerShape(Radius.sm),
+                    )
+                    .padding(horizontal = Space.xs, vertical = 1.dp),
+            )
         }
     }
 }
 
+/**
+ * 错误条：消息交给 [ErrorCallout]，旁边留一个「关闭」。
+ *
+ * 为什么关闭不塞进 ErrorCallout：共用组件没有 dismiss 回调；首页的读取错误 / 保存模式失败
+ * 都不会自动消失，用户需要能把它收起来。读取失败不提供重试按钮：首页的列表由仓库 Flow
+ * 驱动，错误意味着订阅已结束，真正可靠的恢复是回到页面时重新订阅，而不是重放一次已死的流。
+ */
 @Composable
-private fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(20.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.primary,
+private fun HomeErrorBlock(
+    error: AppError,
+    onDismiss: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ErrorCallout(
+            error = error,
+            modifier = Modifier.weight(1f),
         )
+        TextButton(onClick = onDismiss) {
+            Text(
+                text = "关闭",
+                style = MaterialTheme.typography.labelLarge,
+                color = extra.textSecondary,
+            )
+        }
     }
 }
 
-// ---------------------------------------------------------------------------
-// 删除确认
-// ---------------------------------------------------------------------------
-
 /**
- * 删除二次确认。
+ * 删除记录二次确认。
  *
- * 为什么还把「同时删掉本地文件」做成一个独立开关：
- * 记录删了可以重新解析，本地下载的音频/字幕删了就白下了。
- * 两件事的代价差一个数量级，不能合成一个按钮。
+ * 「同时删除本地文件」默认不勾选：删本地音频 / 字幕不可恢复，默认取更保守的一项。
+ * 文案与交互与资料库的删除框保持一致，避免同一个「删除记录」在两个入口有两种说法。
  */
 @Composable
 private fun DeleteConfirmDialog(
     video: VideoInfo,
-    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
     onConfirm: (deleteLocalFiles: Boolean) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
-    var deleteFiles by remember { mutableStateOf(false) }
+    // 以 bvid 为 key：换一条视频时重置勾选，避免上一条的勾选状态被带过来。
+    var deleteLocalFiles by remember(video.bvid) { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("删除这条记录？") },
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = "删除这条记录？",
+                style = MaterialTheme.typography.titleLarge,
+                color = extra.textPrimary,
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = video.title,
+                    text = "「${video.title}」的总结、转写与聊天记录将一并删除，无法恢复。",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textPrimary,
-                    maxLines = 2,
+                    color = extra.textSecondary,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 整行可点而不是只让小方块可点：手机上拇指命中率比精确度高更重要。
+                Spacer(modifier = Modifier.height(Space.sm))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radius.sm))
-                        .clickable { deleteFiles = !deleteFiles },
+                        .toggleable(
+                            value = deleteLocalFiles,
+                            role = Role.Checkbox,
+                            onValueChange = { deleteLocalFiles = it },
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = if (deleteFiles) "☑" else "☐",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(Space.xl),
+                    // onCheckedChange = null：点击由整行 toggleable 统一处理，
+                    // 避免点文字没反应、或点复选框时与整行各触发一次。
+                    Checkbox(
+                        checked = deleteLocalFiles,
+                        onCheckedChange = null,
                     )
+                    Spacer(modifier = Modifier.width(Space.xs))
                     Text(
-                        text = "同时删除已下载的本地文件",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                        modifier = Modifier.weight(1f),
+                        text = "同时删除本地文件",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textPrimary,
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(deleteFiles) }) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { onConfirm(deleteLocalFiles) }) {
+                Text(
+                    text = "删除",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = extra.danger,
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("取消") }
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "取消",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = extra.textSecondary,
+                )
+            }
         },
     )
 }

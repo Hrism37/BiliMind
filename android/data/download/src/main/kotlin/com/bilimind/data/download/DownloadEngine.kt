@@ -341,8 +341,8 @@ class DownloadEngine(
             } catch (e: Throwable) {
                 // 兜底：`runTask` 自己已经把已知错误写成 FAILED，走到这里说明是没预料到的 bug
                 // （例如 OOM、磁盘 IO 抛了个没被 catch 的子类）。仍然要落库，否则任务会卡在 DOWNLOADING。
-                AppLogger.e(TAG, "任务 ${spec.taskId} 抛未预期异常：" + e.getClass().simpleName, e)
-                markFailed(spec.taskId, "下载失败：" + (e.message ?: e.getClass().simpleName))
+                AppLogger.e(TAG, "任务 ${spec.taskId} 抛未预期异常：" + e::class.java.simpleName, e)
+                markFailed(spec.taskId, "下载失败：" + (e.message ?: e::class.java.simpleName))
             } finally {
                 pauseTokens.remove(spec.taskId)
                 activeJobs.remove(spec.taskId)

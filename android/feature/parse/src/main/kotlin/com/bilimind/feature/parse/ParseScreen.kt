@@ -1,13 +1,13 @@
 package com.bilimind.feature.parse
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,250 +16,240 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.bilimind.core.common.error.AppError
-import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.model.VideoInfo
 import com.bilimind.core.common.model.VideoPart
+import com.bilimind.core.common.repo.ParseMode
+import com.bilimind.core.ui.component.EmptyState
+import com.bilimind.core.ui.component.ErrorCallout
+import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.PillTone
+import com.bilimind.core.ui.component.ReadingColumn
+import com.bilimind.core.ui.component.SectionLabel
+import com.bilimind.core.ui.component.StatusPill
+import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.theme.IconSize
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 
 /**
- * 解析页的订阅入口：只负责把 [ParseViewModel] 的 StateFlow 接到 UI。
+ * 解析详情页的路由入口。
  *
- * 为什么把 route 与 screen 分开：
- * screen 拿纯数据 + 回调，可以在预览和后续的 UI 测试里直接喂各种状态，
- * 不需要构造 ViewModel 和处理协程调度。
+ * 本页只负责「把链接解析出元数据、让用户选分 P、确认模式、点开始」；
+ * 真正的转写 / 总结管线在 `:app`，所以开始动作通过 [onStart] 交回上层，
+ * 由上层决定 TEXT_ONLY 去阅读页、AI 去总结页。
+ *
+ * @param rawInput 首页传进来的原始输入（链接、BV 号或分享文案）。非空且页面处于 Idle 时
+ *   自动调用 [ParseViewModel.parse]；为空时停在 Idle 空态。首次组合时状态已非 Idle
+ *   （调用方已预解析，或进程重建后恢复）不会重复请求；同一个 ViewModel 换新链接时本页会先 reset 再解析。
+ * @param mode 当前解析模式；由路由层注入并负责持久化（与首页共用 `lastParseMode`）。
+ * @param onModeChange 用户在解析页切换模式；上层应将新值写回 `UserPreferences.lastParseMode`。
+ * @param onStart 点「开始」时回调；`cids` 按视频分 P 的自然顺序排列，只含已勾选项。
+ * @param onBack 顶栏返回。
  */
 @Composable
 fun ParseRoute(
     viewModel: ParseViewModel,
-    onStartTranscribe: (VideoInfo, List<Long>) -> Unit,
+    rawInput: String?,
+    mode: ParseMode,
+    onModeChange: (mode: ParseMode) -> Unit,
+    onStart: (bvid: String, cids: List<Long>, mode: ParseMode) -> Unit,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // 记录本 route 已经处理过的输入，用来区分三种情况：
+    // 同一链接的重组 / 旋转（不重复请求），以及同一个 ViewModel 被复用来解析新链接（先 reset 再解析）。
+    var handledInput by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(rawInput) {
+        val trimmed = rawInput?.trim().orEmpty()
+        if (trimmed.isEmpty()) return@LaunchedEffect
+        val current = viewModel.uiState.value
+        when {
+            current is ParseUiState.Idle -> {
+                handledInput = trimmed
+                viewModel.parse(trimmed)
+            }
+            // 首次组合时状态已经不是 Idle：多半是调用方预解析或进程重建后恢复的结果，
+            // 不能重复发起请求，否则会把用户已经看到的分 P 选择冲掉。
+            handledInput == null -> handledInput = trimmed
+            handledInput == trimmed -> Unit
+            else -> {
+                // 路由复用同一个 ViewModel 解析另一条链接：先清掉上一条的结果再解析。
+                handledInput = trimmed
+                viewModel.reset()
+                viewModel.parse(trimmed)
+            }
+        }
+    }
+
     ParseScreen(
         state = state,
+        mode = mode,
+        onModeChange = onModeChange,
         onRetry = viewModel::retry,
         onTogglePart = viewModel::togglePart,
-        onStartTranscribe = {
-            // 直接从 ViewModel 取当次状态，而不是捕获组合期的 `state`：
-            // 后者是上一次组合的快照，快速点两下时可能把旧的分 P 选择传出去。
+        onStart = {
             val current = viewModel.uiState.value
-            val ids = viewModel.selectedPartIds()
-            if (current is ParseUiState.Done && ids.isNotEmpty()) {
-                onStartTranscribe(current.video, ids)
+            val selected = viewModel.selectedPartIds()
+            if (current is ParseUiState.Done && selected.isNotEmpty()) {
+                onStart(current.video.bvid, selected, mode)
             }
         },
         onBack = onBack,
     )
 }
 
-/** 解析页。按 [ParseUiState] 的互斥分支渲染，任何时刻只可能是其中一种。 */
+/**
+ * 解析详情页的纯界面。状态全部来自 [ParseUiState]，不在本层改状态机语义。
+ */
 @Composable
 fun ParseScreen(
     state: ParseUiState,
+    mode: ParseMode,
+    onModeChange: (mode: ParseMode) -> Unit,
     onRetry: () -> Unit,
-    onTogglePart: (Int) -> Unit,
-    onStartTranscribe: () -> Unit,
+    onTogglePart: (index: Int) -> Unit,
+    onStart: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val extra = LocalBiliMindExtra.current
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // 自绘顶栏而不用 TopAppBar：这里只要一个返回和一行标题，
-        // 用 TopAppBar 会引入 Experimental 注解并多出多余的层级。
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.lg, vertical = Space.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onBack) {
-                // TODO 抽取到 strings.xml（资源尚未铺开，先硬编码中文）
-                Text("返回")
-            }
-            Spacer(Modifier.width(Space.xs))
-            Text(
-                text = "解析视频",
-                style = MaterialTheme.typography.titleMedium,
-                color = extra.textPrimary,
-            )
-        }
-
-        // 用 Box 包一层并给 weight(1f)：下面的分支都以 fillMaxSize 铺满自己，
-        // 直接放在 Column 里会按「整屏高度」测量，把内容挤出底边。
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
+        TopBar(
+            title = "解析视频",
+            subtitle = "解析模式 · ${parseModeLabel(mode)}",
+            onBack = onBack,
+        )
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (state) {
-                ParseUiState.Idle -> IdleContent()
-                is ParseUiState.Resolving -> ProgressContent(
-                    currentStep = 0,
+                ParseUiState.Idle -> ParseIdle(onBack = onBack)
+                is ParseUiState.Resolving -> ParseProgress(
                     detail = "正在识别链接…",
                     video = null,
+                    currentStep = STEP_RESOLVING,
                 )
-                is ParseUiState.FetchingMeta -> ProgressContent(
-                    currentStep = 1,
+                is ParseUiState.FetchingMeta -> ParseProgress(
                     detail = "正在获取视频信息…",
                     video = state.video,
+                    currentStep = STEP_META,
                 )
-                is ParseUiState.FetchingSubtitle -> ProgressContent(
-                    currentStep = 2,
+                is ParseUiState.FetchingSubtitle -> ParseProgress(
                     detail = "正在检查字幕…",
                     video = state.video,
+                    currentStep = STEP_SUBTITLE,
                 )
-                is ParseUiState.Done -> DoneContent(
+                is ParseUiState.Done -> ParseDone(
                     state = state,
+                    mode = mode,
+                    onModeChange = onModeChange,
                     onTogglePart = onTogglePart,
-                    onStartTranscribe = onStartTranscribe,
+                    onStart = onStart,
                 )
-                is ParseUiState.Failed -> FailedContent(error = state.error, onRetry = onRetry)
+                is ParseUiState.Failed -> ParseFailed(error = state.error, onRetry = onRetry)
             }
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Idle
-// ---------------------------------------------------------------------------
-
 @Composable
-private fun IdleContent() {
-    val extra = LocalBiliMindExtra.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.sm),
-            modifier = Modifier.padding(horizontal = Space.xl),
-        ) {
-            Text(
-                text = "还没有要解析的链接",
-                style = MaterialTheme.typography.titleSmall,
-                color = extra.textPrimary,
-            )
-            Text(
-                text = "回到首页粘贴一个 B站链接，就会从这里开始。",
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
-            )
-        }
+private fun ParseIdle(onBack: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        EmptyState(
+            title = "还没有要解析的链接",
+            body = "回到首页粘贴一个 B站链接或 BV 号，解析会从这里开始。",
+            actionLabel = "返回首页",
+            onAction = onBack,
+        )
     }
 }
 
-// ---------------------------------------------------------------------------
-// 进行中
-// ---------------------------------------------------------------------------
+private const val STEP_RESOLVING = 0
+private const val STEP_META = 1
+private const val STEP_SUBTITLE = 2
+
+private val PROGRESS_STEPS = listOf("识别链接", "获取视频信息", "检查字幕", "完成")
 
 /**
- * 进度条 + 步骤列表。四步固定，用 [currentStep] 标出当前步。
- *
- * 为什么不用一个转圈就把用户打发了：解析要跑三步网络请求，
- * 快的时候 200ms、慢的时候十几秒，不告诉用户在等什么，用户会以为卡死了。
+ * 进行中的状态。需求明确禁止只转圈：这里同时给出当前步骤的标题、
+ * 进度条与完整步骤列表，用户始终知道卡在哪一步、还剩几步。
  */
 @Composable
-private fun ProgressContent(
-    currentStep: Int,
+private fun ParseProgress(
     detail: String,
     video: VideoInfo?,
+    currentStep: Int,
 ) {
     val extra = LocalBiliMindExtra.current
-    val steps = listOf("识别链接", "获取视频信息", "检查字幕", "完成")
-    // 每一步占四分之一；当前步只算「走到这一步」，所以分母固定为步数。
-    val fraction = ((currentStep + 1).toFloat() / steps.size.toFloat()).coerceIn(0f, 1f)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Space.xl),
-        verticalArrangement = Arrangement.spacedBy(Space.lg),
-    ) {
-        Spacer(Modifier.height(Space.md))
-
-        if (video != null) {
-            // 元数据一拿到就先显示标题：用户能确认「吸对了」，等待才不焦虑。
-            Text(
-                text = video.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = extra.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(Radius.pill)),
-        )
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 1.5.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(Space.sm))
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = extra.textSecondary,
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            steps.forEachIndexed { index, label ->
-                val done = index < currentStep
-                val current = index == currentStep
-                val color = when {
-                    current -> MaterialTheme.colorScheme.primary
-                    done -> extra.success
-                    else -> extra.textTertiary
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 用字符标记而不是图标：三种状态一眼可分，且不依赖图标库。
-                    Text(
-                        text = when {
-                            done -> "✓"
-                            current -> "•"
-                            else -> "○"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = color,
-                        modifier = Modifier.width(Space.lg),
-                    )
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = color,
+    ReadingColumn(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = Space.xl),
+            verticalArrangement = Arrangement.spacedBy(Space.xl),
+        ) {
+            if (video != null) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.textSecondary,
+                )
+                LinearProgressIndicator(
+                    progress = { (currentStep + 1) / PROGRESS_STEPS.size.toFloat() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(Radius.pill)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = extra.hairline,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                PROGRESS_STEPS.forEachIndexed { index, label ->
+                    ProgressStepRow(
+                        label = label,
+                        done = index < currentStep,
+                        current = index == currentStep,
                     )
                 }
             }
@@ -267,161 +257,313 @@ private fun ProgressContent(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Done
-// ---------------------------------------------------------------------------
-
 @Composable
-private fun DoneContent(
-    state: ParseUiState.Done,
-    onTogglePart: (Int) -> Unit,
-    onStartTranscribe: () -> Unit,
+private fun ProgressStepRow(
+    label: String,
+    done: Boolean,
+    current: Boolean,
 ) {
     val extra = LocalBiliMindExtra.current
-    val video = state.video
+    val labelColor = when {
+        current -> extra.textPrimary
+        done -> extra.textSecondary
+        else -> extra.textTertiary
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Box(
+            modifier = Modifier.size(IconSize.sm),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                done -> Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = "已完成",
+                    tint = extra.textTertiary,
+                    modifier = Modifier.size(IconSize.sm),
+                )
+                current -> Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                else -> Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(extra.hairline),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = labelColor,
+        )
+    }
+}
+
+@Composable
+private fun ParseFailed(
+    error: AppError,
+    onRetry: () -> Unit,
+) {
+    ReadingColumn(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(top = Space.xl)) {
+            // ErrorCallout 内部只在 error.retryable 且 onRetry 非空时显示重试，
+            // 所以这里无条件传入；不可重试的错误不会出现无效的重试按钮。
+            ErrorCallout(error = error, onRetry = onRetry)
+        }
+    }
+}
+
+/**
+ * 解析完成：视频信息 + 模式确认 + 分 P 选择。
+ *
+ * 主按钮固定在底部：分 P 多时列表可以滚动，但「开始」始终可见、无需滚到底。
+ */
+@Composable
+private fun ParseDone(
+    state: ParseUiState.Done,
+    mode: ParseMode,
+    onModeChange: (mode: ParseMode) -> Unit,
+    onTogglePart: (index: Int) -> Unit,
+    onStart: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    val parts = state.video.parts
+    // 按视频实际存在的分 P 计数：selectedCids 里可能残留已不存在的 cid，
+    // 直接用集合大小会出现「已选 3 / 2」这种自相矛盾的数字。
+    val selectedCount = parts.count { it.cid in state.selectedCids }
+    val multipleParts = parts.size > 1
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // 视频信息卡与分 P 列表一起滚动：小屏上一个长分 P 列表会把按钮顶出屏幕，
-        // 所以按钮固定在底部，列表单独滚动。
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = Space.xl,
-                end = Space.xl,
-                bottom = Space.lg,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Space.md),
-        ) {
-            item { VideoHeader(video) }
-
-            if (state.subtitleMissing) {
-                item {
-                    // 没有字幕不是失败：说明清楚「会自动换路」比报警更有用。
-                    NoticeRow(
-                        text = "该视频没有字幕，将走音频转写。",
-                        color = extra.warning,
-                    )
-                }
-            }
-
-            if (state.saveFailed) {
-                item {
-                    NoticeRow(
-                        text = "解析成功，但保存到本地失败。不影响本次转写。",
-                        color = extra.warning,
-                    )
-                }
-            }
-
-            if (video.parts.size > 1) {
-                item {
-                    Text(
-                        text = "选择要转写的分 P",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = extra.textPrimary,
-                    )
-                }
-                itemsIndexed(
-                    items = video.parts,
-                    key = { _, part -> part.cid },
-                ) { index, part ->
-                    PartRow(
-                        part = part,
-                        checked = part.cid in state.selectedCids,
-                        onToggle = { onTogglePart(index) },
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(color = extra.hairline)
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.xl, vertical = Space.md),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            Button(
-                onClick = onStartTranscribe,
-                enabled = state.selectedCids.isNotEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(Radius.lg),
+        ReadingColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = Space.xl),
             ) {
-                Text("开始转写")
+                item(key = "header") {
+                    VideoHeader(video = state.video)
+                }
+                if (state.subtitleMissing || state.saveFailed) {
+                    item(key = "notices") {
+                        ParseNotices(
+                            subtitleMissing = state.subtitleMissing,
+                            saveFailed = state.saveFailed,
+                        )
+                    }
+                }
+                item(key = "mode") {
+                    ParseModeSection(mode = mode, onModeChange = onModeChange)
+                }
+                if (multipleParts) {
+                    item(key = "parts-label") {
+                        SectionLabel(
+                            text = "选择要转写的分 P",
+                            modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                        )
+                    }
+                    itemsIndexed(
+                        items = parts,
+                        key = { _, part -> part.cid },
+                    ) { index, part ->
+                        PartRow(
+                            part = part,
+                            checked = part.cid in state.selectedCids,
+                            onToggle = { onTogglePart(index) },
+                        )
+                        if (index < parts.lastIndex) {
+                            HairlineDivider(color = extra.hairline)
+                        }
+                    }
+                }
             }
-            Text(
-                text = if (state.selectedCids.isEmpty()) {
-                    "至少选择一个分 P 才能开始。"
-                } else {
-                    "已选 ${state.selectedCids.size} / ${video.parts.size} 个分 P"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = extra.textTertiary,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
+        ParseStartBar(
+            selectedCount = selectedCount,
+            totalParts = parts.size,
+            mode = mode,
+            onStart = onStart,
+        )
     }
 }
 
 @Composable
 private fun VideoHeader(video: VideoInfo) {
     val extra = LocalBiliMindExtra.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Space.md),
+    // 取局部变量再判空：coverUrl 来自其他模块的公开属性，局部 val 才能安全智能转换。
+    val coverUrl = video.coverUrl
+    val metaLine = listOfNotNull(
+        video.ownerName.trim().ifEmpty { null },
+        if (video.durationMs > 0L) formatDuration(video.durationMs) else null,
+    ).joinToString(" · ")
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Box(
             modifier = Modifier
-                .width(120.dp)
-                .height(68.dp)
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(Radius.md))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
         ) {
-            val cover = video.coverUrl
-            if (!cover.isNullOrBlank()) {
+            if (coverUrl.isNullOrBlank()) {
+                // 无封面时给一个静态占位图标，不伪造封面图。
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = extra.textTertiary,
+                    modifier = Modifier.size(IconSize.xl),
+                )
+            } else {
                 AsyncImage(
-                    model = cover,
+                    model = coverUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = extra.textPrimary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (metaLine.isNotEmpty()) {
             Text(
-                text = video.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = extra.textPrimary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${video.ownerName} · ${formatDuration(video.durationMs)}",
+                text = metaLine,
                 style = MaterialTheme.typography.bodySmall,
                 color = extra.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (video.sourceNote.isNotBlank()) {
-                // 数据来源必须可见：用户有权知道这份元数据是从哪来的。
-                Text(
-                    text = video.sourceNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extra.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        }
+        if (video.sourceNote.isNotBlank()) {
+            // 数据来源用于透明展示，用户能分辨是接口抓的元数据还是手动录入的。
+            Text(
+                text = video.sourceNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.textTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParseNotices(
+    subtitleMissing: Boolean,
+    saveFailed: Boolean,
+) {
+    val extra = LocalBiliMindExtra.current
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        if (subtitleMissing) {
+            Text(
+                text = "未探测到字幕，将改用音频识别来转写。",
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.warning,
+            )
+        }
+        if (saveFailed) {
+            // 落库失败不阻断流程（见 ParseViewModel），但必须如实告知，不能假装已保存。
+            Text(
+                text = "解析成功，但保存到本地失败；不影响本次转写。",
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.warning,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParseModeSection(
+    mode: ParseMode,
+    onModeChange: (mode: ParseMode) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = Space.xl)) {
+        SectionLabel(text = "解析模式")
+        Spacer(modifier = Modifier.height(Space.sm))
+        // 与首页同一套横排两项、行 + 细线的表达，不把模式选择做成两张卡片；
+        // 解析前再确认一次，避免用户带着首页的旧模式一路走到转写结束才发现选错。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            ParseModeOption(
+                option = ParseMode.TEXT_ONLY,
+                selected = mode == ParseMode.TEXT_ONLY,
+                onSelect = onModeChange,
+                modifier = Modifier.weight(1f),
+            )
+            ParseModeOption(
+                option = ParseMode.AI,
+                selected = mode == ParseMode.AI,
+                onSelect = onModeChange,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParseModeOption(
+    option: ParseMode,
+    selected: Boolean,
+    onSelect: (mode: ParseMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(Radius.md))
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                // 点已选中的项不重复回调，避免上层无意义地写一次偏好存储。
+                onClick = { if (!selected) onSelect(option) },
+            )
+            .padding(vertical = Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            StatusPill(
+                text = parseModeLabel(option),
+                // 与首页保持同一套表达：磁石青只给「AI 智能解析」和选中勾，
+                // 「仅转文字」始终中性，避免它看起来像更高级的选项。
+                tone = if (option == ParseMode.AI && selected) PillTone.ACCENT else PillTone.NEUTRAL,
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(IconSize.sm),
                 )
             }
         }
+        Text(
+            text = parseModeDescription(option),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (selected) extra.textSecondary else extra.textTertiary,
+        )
     }
 }
 
@@ -435,151 +577,76 @@ private fun PartRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md))
-            .background(MaterialTheme.colorScheme.surface)
-            // 整行可点，不必精确点中小方块——手机上拇指命中率更重要。
-            .clickable(onClick = onToggle)
-            .padding(end = Space.md),
+            // 整行可点：分 P 标题较长时，只让 48dp 的复选框可点很容易点空。
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
+            .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "P${part.page} ${part.title}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = extra.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        // onCheckedChange = null 避免复选框自己再切换一次，与整行产生双重回调。
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(modifier = Modifier.width(Space.sm))
+        Text(
+            text = "P${part.page} ${part.title}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = extra.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (part.durationMs > 0L) {
+            Spacer(modifier = Modifier.width(Space.sm))
             Text(
                 text = formatDuration(part.durationMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = extra.textTertiary,
+                maxLines = 1,
             )
         }
     }
 }
 
 @Composable
-private fun NoticeRow(text: String, color: Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = color,
-    )
-}
-
-// ---------------------------------------------------------------------------
-// Failed
-// ---------------------------------------------------------------------------
-
-/**
- * 失败态。每个 [ErrorCode] 给不同文案与不同出路，
- * 因为它们的处理方式本来就不同——统一说「解析失败，请重试」等于什么也没说。
- */
-@Composable
-private fun FailedContent(error: AppError, onRetry: () -> Unit) {
+private fun ParseStartBar(
+    selectedCount: Int,
+    totalParts: Int,
+    mode: ParseMode,
+    onStart: () -> Unit,
+) {
     val extra = LocalBiliMindExtra.current
-    val guide = errorGuidance(error.code)
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Space.xl),
-        verticalArrangement = Arrangement.spacedBy(Space.md),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        Spacer(Modifier.height(Space.xl))
-
-        Text(
-            text = guide.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = extra.textPrimary,
-        )
-        Text(
-            text = guide.body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = extra.textSecondary,
-        )
-
-        // error.message 是上层给的用户可见短句，和本地 guide 可能不同（例如来自解析层），
-        // 两者都展示：guide 说怎么办，message 说具体发生了什么。
-        if (error.message.isNotBlank() && error.message != guide.title) {
+        HairlineDivider(color = extra.hairline)
+        ReadingColumn(modifier = Modifier.fillMaxWidth().padding(vertical = Space.md)) {
+            Button(
+                onClick = onStart,
+                enabled = selectedCount > 0,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(Radius.lg),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = extra.hairline,
+                    disabledContentColor = extra.textTertiary,
+                ),
+            ) {
+                Text(
+                    text = startButtonLabel(mode),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Spacer(modifier = Modifier.height(Space.xs))
             Text(
-                text = error.message,
+                text = partSelectionHint(selectedCount = selectedCount, totalParts = totalParts),
                 style = MaterialTheme.typography.bodySmall,
-                color = extra.textTertiary,
+                color = extra.textSecondary,
             )
         }
-
-        // 只有「再试一次有意义」的错误才给重试按钮：
-        // 对「视频不存在或已删除」给重试按钮，用户点几次都是同一个结果，只会更困惑。
-        // 文案按原因区分——网络问题叫「重试」，链接写错叫「重新解析」，动词对上用户的动作。
-        if (error.retryable || guide.alwaysRetry) {
-            Button(
-                onClick = onRetry,
-                shape = RoundedCornerShape(Radius.lg),
-            ) {
-                Text(if (error.retryable) "重试" else "重新解析")
-            }
-        }
     }
-}
-
-/** 一个错误码对应的引导文案 + 是否需要重试按钮。 */
-private data class ErrorGuidance(
-    val title: String,
-    val body: String,
-    /** true 表示无论 retryable 如何都显示重试（例如让用户改完输入再试）。 */
-    val alwaysRetry: Boolean,
-)
-
-private fun errorGuidance(code: ErrorCode): ErrorGuidance = when (code) {
-    ErrorCode.INVALID_URL -> ErrorGuidance(
-        title = "链接格式不对",
-        body = "请粘贴完整的视频链接、BV 号，或直接粘贴分享文案。",
-        alwaysRetry = true,
-    )
-    ErrorCode.SHORT_URL_FAILED -> ErrorGuidance(
-        title = "短链展开失败",
-        body = "b23.tv 短链没能打开，可能是链接已失效。试试粘贴完整链接。",
-        alwaysRetry = true,
-    )
-    ErrorCode.VIDEO_NOT_FOUND -> ErrorGuidance(
-        title = "视频不存在或已删除",
-        body = "确认视频还在 B站 上，且链接没有抄错。",
-        alwaysRetry = false,
-    )
-    ErrorCode.NO_PERMISSION -> ErrorGuidance(
-        title = "需要登录或有权限限制",
-        body = "该视频可能是会员专享或仅粉丝可见。",
-        alwaysRetry = false,
-    )
-    ErrorCode.NO_SUBTITLE -> ErrorGuidance(
-        title = "该视频没有字幕，将走音频转写",
-        body = "可以继续，转写会使用语音识别，耗时更长。",
-        alwaysRetry = false,
-    )
-    ErrorCode.MULTI_PART_EMPTY -> ErrorGuidance(
-        title = "这个视频没有可转写的分 P",
-        body = "视频信息不完整，请稍后重试或换一个视频。",
-        alwaysRetry = true,
-    )
-    ErrorCode.NETWORK -> ErrorGuidance(
-        title = "网络问题，可重试",
-        body = "检查一下网络连接，然后重试。",
-        alwaysRetry = true,
-    )
-    // 当前 `VideoRepositoryImpl.resolve` 是未装配的桩，会返回这个码。
-    // 单独成一条：如果落进下面的 else，用户会以为是自己链接写错了而反复试，
-    // 实际是组合根还没把 `:data:parser` 接到仓库门面上——重试永远不会成功。
-    ErrorCode.PROVIDER_UNSUPPORTED -> ErrorGuidance(
-        title = "解析功能尚未装配",
-        body = "当前版本的解析通道还没有接上，这不是链接的问题。请等后续版本更新。",
-        alwaysRetry = false,
-    )
-    else -> ErrorGuidance(
-        title = "解析没成功",
-        body = "可以重试一次；如果一直失败，换一条链接试试。",
-        alwaysRetry = true,
-    )
 }

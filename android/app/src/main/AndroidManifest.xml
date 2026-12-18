@@ -57,6 +57,21 @@
             </intent-filter>
         </activity>
 
+        <!--
+          快捷设置磁贴：点击后启动 MainActivity（action=com.bilimind.app.action.TILE_TAP），
+          由 Activity 在前台获得焦点后才读取一次剪贴板。磁贴本身不持任何状态。
+        -->
+        <service
+            android:name=".tile.BiliMindTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_magnet"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

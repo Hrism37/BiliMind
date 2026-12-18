@@ -5,12 +5,17 @@ import androidx.lifecycle.viewModelScope
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.model.VideoInfo
+import com.bilimind.core.common.repo.ParseMode
+import com.bilimind.core.common.repo.PreferencesStore
 import com.bilimind.core.common.repo.VideoRepository
 import com.bilimind.core.common.result.AppResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -26,23 +31,36 @@ data class HomeUiState(
     val error: AppError? = null,
     /** 待确认删除的视频。非空时界面弹二次确认，确认前不动数据。 */
     val pendingDelete: VideoInfo? = null,
+    /** 当前选中的解析模式；来源是持久化的 `UserPreferences.lastParseMode`。 */
+    val mode: ParseMode = ParseMode.AI,
 )
 
 /**
  * 首页 ViewModel。
  *
- * 只依赖 `:core:common` 的 [VideoRepository] 接口，实现在 `:app` 的组合根里注入；
- * feature 模块里出现任何 Impl 都意味着依赖方向被破坏了。
+ * 只依赖 `:core:common` 的 [VideoRepository] 与 [PreferencesStore] 接口，
+ * 实现在 `:app` 的组合根里注入；feature 模块里出现任何 Impl 都意味着依赖方向被破坏了。
  */
 class HomeViewModel(
     private val videoRepository: VideoRepository,
+    private val preferencesStore: PreferencesStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    /**
+     * 用户最后一次点选的模式，写完偏好、等 [PreferencesStore.preferences] 流追上后清空（回到 null）。
+     *
+     * 只拿 state.mode 做「是否重复点击」的判断会有竞态：连点「仅转文字 → AI」时，
+     * 第一次写盘还没回写 state，第二次会误以为「已经是 AI」而跳过，最后存成仅转文字。
+     * 以「最新请求」为准才能保证最后一次点击获胜。
+     */
+    private var requestedMode: ParseMode? = null
+
     init {
         observeRecent()
+        observeLastParseMode()
     }
 
     /**
@@ -78,6 +96,61 @@ class HomeViewModel(
                         error = null,
                     )
                 }
+        }
+    }
+
+    /**
+     * 订阅上次解析模式，让首页在进程重建后仍停在用户上次的选择上。
+     *
+     * 这里也是「唯一真源」：界面不乐观更新，[selectMode] 写成功后由这条流回写 state。
+     * 偏好读取失败时保持默认值（AI），不弹错——模式偏好读不出来不该挡住首页主流程。
+     */
+    private fun observeLastParseMode() {
+        viewModelScope.launch {
+            preferencesStore.preferences
+                .map { it.lastParseMode }
+                .distinctUntilChanged()
+                .catch {
+                    // 读不到偏好就用默认 AI 模式，首页其余功能不受影响。
+                }
+                .collect { mode ->
+                    // 流已经回写到用户最后一次点选的模式，重置竞态标记。
+                    if (requestedMode == mode) requestedMode = null
+                    _uiState.value = _uiState.value.copy(mode = mode)
+                }
+        }
+    }
+
+    /**
+     * 切换解析模式并记住它。
+     *
+     * 为什么不在写盘前先改 state：写失败时若界面已经切过去，就会出现
+     * 「看起来记住了、下次打开又变回去」的假象；让持久化流回写 state 虽然慢几毫秒，
+     * 但界面显示的一定是真正存下来的值。
+     */
+    fun selectMode(mode: ParseMode) {
+        // 与「最后一次请求」比较而不是与 state.mode 比较：见 requestedMode 的说明。
+        if ((requestedMode ?: _uiState.value.mode) == mode) return
+        requestedMode = mode
+        viewModelScope.launch {
+            try {
+                preferencesStore.update { it.copy(lastParseMode = mode) }
+            } catch (e: CancellationException) {
+                // 协程被取消（如 ViewModel 清除）时不能吞掉，但也不留悬空的请求标记。
+                requestedMode = null
+                throw e
+            } catch (e: Exception) {
+                // 写失败：清掉请求标记，否则之后重点同一个模式会被误判为「已请求」而跳过。
+                requestedMode = null
+                _uiState.value = _uiState.value.copy(
+                    error = AppError(
+                        code = ErrorCode.UNKNOWN,
+                        message = "没能保存解析模式，请再试一次",
+                        detail = e::class.java.simpleName,
+                        retryable = false,
+                    ),
+                )
+            }
         }
     }
 

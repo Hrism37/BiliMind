@@ -43,7 +43,37 @@ data class DownloadRowUi(
     /** "12/40 块"；不支持断点续传时附带说明。 */
     val detailText: String,
     val targetPath: String,
-)
+    /**
+     * 已下载字节数（真实字段）。
+     *
+     * 阶段指示需要它来区分「排队时就暂停（还没下过任何字节）」和「下载中途暂停」；
+     * 现有字段里 progress 虽然也能近似判断，但那是浮点比值，保留原始字节更直观、可测。
+     */
+    val downloadedBytes: Long = 0L,
+    /** 已完成块数，来自 [DownloadTaskView.chunkCompleted]。 */
+    val chunkCompleted: Int = 0,
+    /** 总块数，来自 [DownloadTaskView.chunkTotal]；入队时已按 chunkCount 建好分块行，因此排队阶段也可靠。 */
+    val chunkTotal: Int = 0,
+    /** 配置的并发数，来自 [DownloadTaskView.concurrency]。 */
+    val concurrency: Int = 0,
+    /** Range 探测是否支持分块续传，来自 [DownloadTaskView.rangeSupported]。 */
+    val rangeSupported: Boolean = false,
+) {
+    /**
+     * 下载模式文案。放在数据类上而不是 Composable 里，是为了让「分块并发 / 普通流式 / 待探测」
+     * 的判定只有一个来源，并被纯函数单测覆盖。
+     */
+    internal val modeLabel: String
+        get() = downloadModeLabel(state, rangeSupported, chunkTotal, concurrency)
+
+    /** 「模式 · 分块进度 · 断点续传说明」一行；分块信息为空时不拼多余的「·」。 */
+    internal val modeText: String
+        get() = if (detailText.isNotBlank()) modeLabel + " · " + detailText else modeLabel
+
+    /** 四步阶段指示的数据，由真实状态与分块字段推导。 */
+    internal val stageSteps: List<StageProgress>
+        get() = stageStepsFor(state, downloadedBytes, chunkCompleted, chunkTotal)
+}
 
 /** 下载页的全部可观察状态。 */
 data class DownloadUiState(
@@ -135,6 +165,11 @@ class DownloadViewModel(
                     errorText = task.errorText?.takeIf { it.isNotBlank() },
                     detailText = detailOf(task),
                     targetPath = task.targetPath,
+                    downloadedBytes = task.downloadedBytes,
+                    chunkCompleted = task.chunkCompleted,
+                    chunkTotal = task.chunkTotal,
+                    concurrency = task.concurrency,
+                    rangeSupported = task.rangeSupported,
                 )
             )
             signature.add(task.taskId + "|" + task.state.name + "|" + (task.errorText ?: ""))

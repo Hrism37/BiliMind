@@ -13,7 +13,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.bilimind.core.common.dispatch.AppDispatchers
 import com.bilimind.core.common.dispatch.DefaultAppDispatchers
 import com.bilimind.core.common.repo.DarkMode
+import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.repo.PreferencesStore
+import com.bilimind.core.common.repo.ReaderPositionStore
 import com.bilimind.core.common.repo.UserPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -97,6 +99,18 @@ private val KEY_CHAT_PROVIDER = stringPreferencesKey("default_chat_provider_id")
 private val KEY_AUTO_FALLBACK = booleanPreferencesKey("auto_fallback_to_asr")
 private val KEY_KEEP_TEMP = booleanPreferencesKey("keep_temp_files")
 private val KEY_TABLET_DUAL_PANE = booleanPreferencesKey("tablet_dual_pane")
+private val KEY_LAST_PARSE_MODE = stringPreferencesKey("last_parse_mode")
+private val KEY_READER_FONT_SCALE = intPreferencesKey("reader_font_scale_pct")
+private val KEY_READER_LINE_HEIGHT = intPreferencesKey("reader_line_height_pct")
+private val KEY_READER_PARA_GAP = intPreferencesKey("reader_paragraph_gap_dp")
+
+/** 阅读页字号/行距的合法区间（百分比）。越界值强制钳制，防止手改数据后布局崩掉。 */
+private const val MIN_FONT_SCALE_PCT = 85
+private const val MAX_FONT_SCALE_PCT = 135
+private const val MIN_LINE_HEIGHT_PCT = 80
+private const val MAX_LINE_HEIGHT_PCT = 140
+private const val MIN_PARA_GAP_DP = 8
+private const val MAX_PARA_GAP_DP = 32
 
 /** 下载并发数的合理区间：下限 1（否则完全不下载），上限 8（B站有风控，再多只是自我限流）。 */
 private const val MIN_CONCURRENCY = 1
@@ -112,6 +126,10 @@ private const val MIN_CHUNK_SIZE_BYTES = 256L * 1024L
  */
 private fun String.toDarkModeOrNull(): DarkMode? =
     DarkMode.entries.find { it.name == this }
+
+/** 未知值回退默认（AI），不抛异常。 */
+private fun String.toParseModeOrNull(): ParseMode? =
+    ParseMode.entries.find { it.name == this }
 
 /** `MutablePreferences` → 领域对象。缺键走默认值。 */
 private fun Preferences.toUserPreferences(): UserPreferences {
@@ -130,6 +148,13 @@ private fun Preferences.toUserPreferences(): UserPreferences {
         autoFallbackToAsr = get(KEY_AUTO_FALLBACK) ?: defaults.autoFallbackToAsr,
         keepTempFiles = get(KEY_KEEP_TEMP) ?: defaults.keepTempFiles,
         tabletDualPane = get(KEY_TABLET_DUAL_PANE) ?: defaults.tabletDualPane,
+        lastParseMode = get(KEY_LAST_PARSE_MODE)?.toParseModeOrNull() ?: defaults.lastParseMode,
+        readerFontScale = (get(KEY_READER_FONT_SCALE) ?: (defaults.readerFontScale * 100).toInt())
+            .coerceIn(MIN_FONT_SCALE_PCT, MAX_FONT_SCALE_PCT) / 100f,
+        readerLineHeightScale = (get(KEY_READER_LINE_HEIGHT) ?: (defaults.readerLineHeightScale * 100).toInt())
+            .coerceIn(MIN_LINE_HEIGHT_PCT, MAX_LINE_HEIGHT_PCT) / 100f,
+        readerParagraphGapDp = (get(KEY_READER_PARA_GAP) ?: defaults.readerParagraphGapDp)
+            .coerceIn(MIN_PARA_GAP_DP, MAX_PARA_GAP_DP),
     )
 }
 
@@ -146,4 +171,51 @@ private fun MutablePreferences.writeAll(value: UserPreferences) {
     this[KEY_AUTO_FALLBACK] = value.autoFallbackToAsr
     this[KEY_KEEP_TEMP] = value.keepTempFiles
     this[KEY_TABLET_DUAL_PANE] = value.tabletDualPane
+    this[KEY_LAST_PARSE_MODE] = value.lastParseMode.name
+    this[KEY_READER_FONT_SCALE] = (value.readerFontScale * 100).toInt()
+    this[KEY_READER_LINE_HEIGHT] = (value.readerLineHeightScale * 100).toInt()
+    this[KEY_READER_PARA_GAP] = value.readerParagraphGapDp
+}
+
+/**
+ * 阅读位置存同一个 DataStore 文件，但不走 [UserPreferences] 的全量写。
+ *
+ * 为什么用动态键 `reader_pos_<bvid>_<partId>` 而不是塞进 [UserPreferences]：
+ * 阅读位置按「视频 × 分P」增长，塞进扁平偏好后每保存一次都要重写整份偏好；
+ * DataStore 允许任意键共存，`PreferencesStore.update` 又只覆盖自己那批固定键，
+ * 两者互不干扰。
+ *
+ * 键名里直接拼 bvid 与 partId：二者都是 B 站生成的安全标识（BV 号字母数字、
+ * partId 为数字），不含需要转义的字符。
+ */
+class DataStoreReaderPositionStore(
+    context: Context,
+    private val dispatchers: AppDispatchers = DefaultAppDispatchers,
+) : ReaderPositionStore {
+
+    private val appContext: Context = context.applicationContext
+
+    private val store: DataStore<Preferences> get() = appContext.preferenceDataStore
+
+    private fun key(videoId: String, partId: Long) =
+        intPreferencesKey("reader_pos_${videoId}_${partId}")
+
+    override suspend fun get(videoId: String, partId: Long): Int? =
+        withContext(dispatchers.io) {
+            // 负值视为损坏记录（界面只有非负序号），返回 null 让调用方从顶部开始。
+            store.data.first()[key(videoId, partId)]?.takeIf { it >= 0 }
+        }
+
+    override suspend fun save(videoId: String, partId: Long, segmentIndex: Int) {
+        withContext(dispatchers.io) {
+            val safe = segmentIndex.coerceAtLeast(0)
+            store.edit { it[key(videoId, partId)] = safe }
+        }
+    }
+
+    override suspend fun clear(videoId: String, partId: Long) {
+        withContext(dispatchers.io) {
+            store.edit { it.remove(key(videoId, partId)) }
+        }
+    }
 }

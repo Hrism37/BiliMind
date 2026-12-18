@@ -24,6 +24,13 @@ android {
     // 不显式加这条，单测文件会被静默忽略（构建成功但一个测试都没跑）。
     sourceSets["test"].java.srcDirs("src/test/kotlin")
 
+    // 引擎代码通过 AppLogger 调用 android.util.Log；纯 JVM 单测里这些方法没有真实实现，
+    // 默认会抛 "Method d in android.util.Log not mocked"。让未实现的 android.* 方法返回默认值，
+    // 日志调用变成无副作用空操作，测试才能覆盖到成功/失败路径。
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         buildConfig = false
     }

@@ -101,6 +101,23 @@ data class AsrConfig(
         /** SenseVoice 固定输入 16 kHz 单声道。 */
         const val SAMPLE_RATE = 16_000
 
+        /**
+         * 本地 SenseVoice 单段时长上限（30 秒）。
+         *
+         * 超过上限不截断也不硬塞给模型：截断会丢内容，长段推理的激活内存与延迟都会明显上升；
+         * 由调用方按 VAD/固定窗口重新切分（见 docs/01-技术实施方案.md 5.2 的 20 秒上限）。
+         */
+        const val LOCAL_MAX_DURATION_MS = 30_000L
+
+        /**
+         * DeepSeek 云端 ASR 接受的 WAV 采样率白名单（官方文档）。
+         *
+         * 16 kHz 是推荐值：只有降到 16 kHz mono 后，120 秒时长限制才是瓶颈；
+         * 原始 48 kHz stereo 在 43.7 秒就会先撞 8 MiB。白名单外的采样率必须在上传前拒绝，
+         * 不能指望服务端按内容嗅探后给出可读的中文报错。
+         */
+        val CLOUD_SUPPORTED_SAMPLE_RATES: Set<Int> = setOf(8000, 16000, 22050, 24000, 32000, 44100, 48000)
+
         const val CLOUD_ENDPOINT = "https://api.deepseek.com/v1/tools/asr"
 
         /** DeepSeek 官方硬上限：单文件 ≤ 120 秒。 */

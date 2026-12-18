@@ -70,15 +70,18 @@ object WavWriter {
         fun ascii(s: String) {
             for (c in s) out[p++] = c.code.toByte()
         }
+        // RIFF/WAV 规范：头部所有整数字段一律**小端**（与 PCM 采样字节序一致）。
+        // 曾误写成大端：读写自洽但外部（云端 ASR、标准播放器、`:data:asr` 的
+        // WavPcm 解析）会读出颠倒的 sampleRate/chunkSize 而直接拒绝。
         fun u32(v: Long) {
-            out[p++] = ((v ushr 24) and 0xFF).toByte()
-            out[p++] = ((v ushr 16) and 0xFF).toByte()
-            out[p++] = ((v ushr 8) and 0xFF).toByte()
             out[p++] = (v and 0xFF).toByte()
+            out[p++] = ((v ushr 8) and 0xFF).toByte()
+            out[p++] = ((v ushr 16) and 0xFF).toByte()
+            out[p++] = ((v ushr 24) and 0xFF).toByte()
         }
         fun u16(v: Int) {
-            out[p++] = ((v ushr 8) and 0xFF).toByte()
             out[p++] = (v and 0xFF).toByte()
+            out[p++] = ((v ushr 8) and 0xFF).toByte()
         }
 
         ascii("RIFF")
@@ -291,13 +294,13 @@ object WavWriter {
     private const val BUFFER_BYTES = 64 * 1024
 
     private fun readU16(b: ByteArray, pos: Int): Int =
-        ((b[pos].toInt() and 0xFF) shl 8) or (b[pos + 1].toInt() and 0xFF)
+        (b[pos].toInt() and 0xFF) or ((b[pos + 1].toInt() and 0xFF) shl 8)
 
     private fun readU32(b: ByteArray, pos: Int): Long =
-        ((b[pos].toLong() and 0xFF) shl 24) or
-            ((b[pos + 1].toLong() and 0xFF) shl 16) or
-            ((b[pos + 2].toLong() and 0xFF) shl 8) or
-            (b[pos + 3].toLong() and 0xFF)
+        (b[pos].toLong() and 0xFF) or
+            ((b[pos + 1].toLong() and 0xFF) shl 8) or
+            ((b[pos + 2].toLong() and 0xFF) shl 16) or
+            ((b[pos + 3].toLong() and 0xFF) shl 24)
 
     /** 流式写入器。线程不安全：一个实例只在一个协程里用。 */
     class WavSink internal constructor(

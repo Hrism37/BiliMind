@@ -3,6 +3,8 @@ package com.bilimind.feature.models
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import com.bilimind.core.common.model.ConnectionTestReport
+import com.bilimind.core.ui.component.ErrorCallout
+import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.PillTone
+import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
@@ -29,17 +34,26 @@ import com.bilimind.core.ui.theme.Space
  * 没有任何一项会因为"大概率能过"而被涂成绿色。
  *
  * 三个必须守住的细节：
- * 1. `false` 显示叉，`true` 显示勾，**没有第三态**。不认识的项不显示成通过。
+ * 1. `false` 显示「未通过」，`true` 显示「通过」，**没有第三态**。不认识的项不显示成通过。
+ *    用 [StatusPill] 的文字 + 颜色双通道而不是单纯色点：小屏上色点区分度差，
+ *    色觉障碍用户也无法只靠颜色分辨。
  * 2. 整体结论用 `report.allPassed`，而它**不包含 `streamOk`**（见 AiModels.kt：
  *    `allPassed = urlOk && networkOk && authOk && modelOk && textOk`）。
  *    所以流式一项要单独说明「不影响整体结论」，否则用户会以为整体通过就等于流式可用。
  * 3. `message` 原样透出。它是探测方写的解释，不是我们能改写的营销话术。
+ *
+ * 视觉：作为「一次性状态提示」，用 surfaceVariant 的圆角提示块（与 [ErrorCallout] 同语言），
+ * 不是服务商列表里的卡片。
+ *
+ * [providerName] 是可选的新增参数（默认 null，保持旧调用兼容）：模型页会把它按
+ * 测试状态里的 `providerId` 匹配出来，让用户知道这条结论属于哪个服务商。
  */
 @Composable
 fun ConnectionTestPanel(
     test: ConnectionTestUi,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    providerName: String? = null,
 ) {
     val extra = LocalBiliMindExtra.current
 
@@ -47,56 +61,45 @@ fun ConnectionTestPanel(
         ConnectionTestUi.Idle -> Unit
 
         is ConnectionTestUi.Running -> {
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.lg))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(Space.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "正在探测连接…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
-                )
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) {
+            PanelSurface(modifier = modifier) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(text = "探测中", tone = PillTone.ACCENT)
+                    Spacer(Modifier.width(Space.sm))
                     Text(
-                        text = "收起",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = if (providerName != null) {
+                            "正在探测「" + providerName + "」的连接…"
+                        } else {
+                            "正在探测连接…"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
                         color = extra.textSecondary,
+                        modifier = Modifier.weight(1f),
                     )
+                    DismissButton(onDismiss)
                 }
             }
         }
 
         is ConnectionTestUi.Done -> {
             val report = test.report
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.lg))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(Space.lg),
-                verticalArrangement = Arrangement.spacedBy(Space.sm),
-            ) {
+            PanelSurface(modifier = modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = if (report.allPassed) "连接正常" else "连接未通过",
                         style = MaterialTheme.typography.titleSmall,
                         color = if (report.allPassed) extra.success else extra.danger,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = "收起",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extra.textSecondary,
-                        )
-                    }
+                    DismissButton(onDismiss)
                 }
-
+                if (providerName != null) {
+                    Text(
+                        text = "服务商：" + providerName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textTertiary,
+                    )
+                }
+                HairlineDivider()
                 CheckRow("地址格式", report.urlOk)
                 CheckRow("网络可达", report.networkOk)
                 CheckRow("鉴权通过", report.authOk)
@@ -105,7 +108,6 @@ fun ConnectionTestPanel(
                 // 流式单独一组，并在文案里点明它不参与整体结论——这不是我们的选择，
                 // 是 ConnectionTestReport.allPassed 的定义。
                 CheckRow("流式输出（不计入整体结论）", report.streamOk)
-
                 if (report.message.isNotBlank()) {
                     Text(
                         text = report.message,
@@ -117,35 +119,28 @@ fun ConnectionTestPanel(
         }
 
         is ConnectionTestUi.Failed -> {
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.lg))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(Space.lg),
-                verticalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
+            PanelSurface(modifier = modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "测试没跑起来",
                         style = MaterialTheme.typography.titleSmall,
                         color = extra.danger,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = "收起",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extra.textSecondary,
-                        )
-                    }
+                    DismissButton(onDismiss)
+                }
+                if (providerName != null) {
+                    Text(
+                        text = "服务商：" + providerName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textTertiary,
+                    )
                 }
                 // 用 error.message（可直接展示给用户的文案），不展示 detail——
                 // detail 是给排查用的，可能含 providerId 之类的内部标识。
-                Text(
-                    text = test.error.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extra.textSecondary,
+                ErrorCallout(
+                    error = test.error,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     text = "上面这句话是探测方的原始结论。这一项没有产生任何探测结果，"
@@ -158,11 +153,44 @@ fun ConnectionTestPanel(
     }
 }
 
+/** 提示块容器：圆角 + surfaceVariant 底，与 ErrorCallout 同一视觉语言（不是列表卡片）。 */
+@Composable
+private fun PanelSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.md))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+        content = content,
+    )
+}
+
+/** 面板右上角的「收起」。收起只关面板，不会中断正在进行的探测。 */
+@Composable
+private fun DismissButton(onDismiss: () -> Unit) {
+    val extra = LocalBiliMindExtra.current
+    TextButton(
+        onClick = onDismiss,
+        contentPadding = PaddingValues(horizontal = Space.sm),
+    ) {
+        Text(
+            text = "收起",
+            style = MaterialTheme.typography.labelLarge,
+            color = extra.textSecondary,
+        )
+    }
+}
+
 /**
  * 一项探测结果。
  *
- * 为什么用「勾 / 叉」而不是颜色点：颜色点在小屏上区分度差，且色觉障碍用户无法分辨。
- * 符号 + 颜色双通道才够。
+ * 为什么右侧用带文字的 [StatusPill] 而不是颜色点：颜色点在小屏上区分度差，
+ * 且色觉障碍用户无法分辨；「通过 / 未通过」文字才是可靠通道，颜色只是辅助。
  */
 @Composable
 private fun CheckRow(label: String, passed: Boolean) {
@@ -172,15 +200,14 @@ private fun CheckRow(label: String, passed: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (passed) "✓" else "✗",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (passed) extra.success else extra.danger,
-        )
-        Spacer(Modifier.width(Space.sm))
-        Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = extra.textSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        StatusPill(
+            text = if (passed) "通过" else "未通过",
+            tone = if (passed) PillTone.SUCCESS else PillTone.DANGER,
         )
     }
 }
