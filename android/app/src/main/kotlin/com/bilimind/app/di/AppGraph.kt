@@ -35,7 +35,7 @@ import com.bilimind.core.database.prefs.DataStoreReaderPositionStore
 import com.bilimind.core.database.repo.AiModelRepositoryImpl
 import com.bilimind.core.database.repo.ChatRepositoryImpl
 import com.bilimind.core.database.repo.DownloadRepositoryImpl
-import com.bilimind.core.database.repo.RagRetrieverImpl
+import com.bilimind.data.rag.Bm25RagRetriever
 import com.bilimind.core.database.repo.SummaryRepositoryImpl
 import com.bilimind.core.database.repo.TranscriptRepositoryImpl
 import com.bilimind.core.database.repo.VideoRepositoryImpl
@@ -227,13 +227,15 @@ class AppGraph(context: Context) {
     /**
      * 对话检索器。
      *
-     * 当前用 `:core:database` 里的朴素实现（逐关键词委托给
-     * `TranscriptRepository.searchSegments`，score 固定）。
-     * **若 `:data:rag` 的 BM25 实现落地并通过验证，应把这里换成它**——
-     * 装配点集中在这个文件，换实现只改这一行，上层无感知。
+     * 使用 `:data:rag` 的 BM25 实现（候选池 + 词频饱和/长度归一化/IDF 加权）；此前用的是
+     * `:core:database` 的朴素实现（逐关键词委托给 `TranscriptRepository.searchSegments`，
+     * score 固定）。装配点集中在这个文件，换实现只改这一行，上层无感知。
+     * 代价：候选池受 `LIKE` 召回限制，IDF 在候选池上统计，分数只在单次查询内可比。
      */
     val ragRetriever: RagRetriever by lazy {
-        RagRetrieverImpl(transcriptRepository, dispatchers)
+        // BM25 排序（候选池 + 词频饱和/长度归一化/IDF 加权）优于纯子串命中；契约缺口与代价见
+        // Bm25RagRetriever 的 KDoc（候选池由 LIKE 召回限制、分数只在单次查询内可比）。
+        Bm25RagRetriever(transcriptRepository, dispatchers)
     }
 
     /**
