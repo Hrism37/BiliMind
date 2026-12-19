@@ -227,9 +227,10 @@ class ConnectionTesterTest {
         assertTrue(report.modelOk)
         assertTrue(report.textOk)
         assertFalse(report.streamOk)
-        assertFalse(report.allPassed)
-        // 五项都通过、但流式是「探测了且失败」，不能报成「基本通过」。
-        assertTrue(report.message.startsWith("连接测试未通过："))
+        // allPassed 不包含 streamOk（docs/01 §6.4：流式失败不影响整体通过）：五项通过即 true，
+        // 但 message 前缀必须明说「流式输出未通过」，不能隐瞒成完全通过。
+        assertTrue(report.allPassed)
+        assertTrue(report.message.startsWith("连接测试基本通过（流式输出未通过）："))
         assertTrue(report.message.contains("流式输出未通过（流式响应没有收到任何增量内容）"))
         assertEquals(3, recorded.size)
     }
@@ -254,7 +255,9 @@ class ConnectionTesterTest {
 
         assertTrue(report.textOk)
         assertFalse(report.streamOk)
-        assertFalse(report.allPassed)
+        // allPassed 不含 streamOk：五项通过即 true；流式失败由前缀与 message 如实说明。
+        assertTrue(report.allPassed)
+        assertTrue(report.message.startsWith("连接测试基本通过（流式输出未通过）："))
         assertTrue(report.message.contains("流式输出未通过（流式请求失败：模型服务返回错误：upstream overloaded）"))
         assertEquals(3, recorded.size)
     }

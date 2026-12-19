@@ -49,6 +49,12 @@ android {
     // 转写管线（TranscribePipeline）的单测是纯 JVM 逻辑，不依赖 Android framework。
     sourceSets["test"].java.srcDirs("src/test/kotlin")
 
+    // 单测在纯 JVM 跑：AppLogger 走 android.util.Log，未开启时 android.jar 的桩会抛
+    // RuntimeException("Method ... not mocked")——与 :data:llm / :data:media / :data:asr 保持一致。
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

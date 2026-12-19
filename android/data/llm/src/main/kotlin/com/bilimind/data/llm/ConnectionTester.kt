@@ -960,11 +960,14 @@ class ConnectionTester(
 
         fun toReport(): ConnectionTestReport {
             val allOk = urlOk && networkOk && authOk && modelOk && textOk
-            // 「基本通过」只发生在五项通过、仅流式未验证时，避免让用户以为完全没问题，
-            // 也避免把「配置未开启流式」说成失败。
+            // 前缀必须与 ConnectionTestReport.allPassed 的定义一致（不含 streamOk，见
+            // docs/01 §6.4「流式失败不影响整体通过」）：五项通过即不是「整体未通过」。
+            // 但流式这一项要如实区分三种情况——探测通过 / 配置未开启（未验证）/ 探测了但失败，
+            // 不能把「探测了且失败」说成「未验证」，也不能让用户以为完全没问题。
             val prefix = when {
                 allOk && streamOk -> "连接测试通过："
                 allOk && streamSkipped -> "连接测试基本通过（流式输出未验证）："
+                allOk && !streamOk -> "连接测试基本通过（流式输出未通过）："
                 else -> "连接测试未通过："
             }
             val parts = listOf(
