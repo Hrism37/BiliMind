@@ -48,6 +48,14 @@ object SecretKeys {
     /** WorkBuddy 昵称，仅展示用。 */
     const val WORKBUDDY_NICKNAME = "workbuddy.cn.nickname"
 
+    /**
+     * 用户自己的 B站 Cookie（原始 `SESSDATA=...; bili_jct=...` 串）。
+     *
+     * 为什么放 SecretStore 而不是 DataStore：Cookie 等价于登录凭据，拿到即可冒用账号，
+     * 必须走 Android Keystore 加密；也禁止写进日志、偏好或界面回显。
+     */
+    const val BILI_COOKIE = "bili.cookie"
+
     /** 通用 OpenAI 兼容 / DeepSeek 的 API Key，键名带 providerId 后缀。 */
     fun apiKey(providerId: String): String = "provider.$providerId.api_key"
 }

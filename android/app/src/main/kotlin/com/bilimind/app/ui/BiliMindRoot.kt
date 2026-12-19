@@ -300,7 +300,15 @@ fun BiliMindRoot(
             // ------------------------------------------------------------------ 设置
             composable(Routes.SETTINGS) {
                 val vm: SettingsViewModel = viewModel(
-                    factory = SettingsViewModelFactory(graph.preferencesStore, graph.aiModelRepository),
+                    // secretStore 让设置页能保存/删除 B站 Cookie（加密存储）；不传则 Cookie 设置不可用。
+                    // workBuddyAccountGateway 让设置页能发起 WorkBuddy OAuth 授权、轮询与退出；
+                    // token 只留在 :app 适配器内，界面拿到的状态不含凭据。
+                    factory = SettingsViewModelFactory(
+                        graph.preferencesStore,
+                        graph.aiModelRepository,
+                        graph.secretStore,
+                        graph.workBuddyAccountGateway,
+                    ),
                 )
                 SettingsRoute(
                     viewModel = vm,

@@ -1,5 +1,9 @@
 package com.bilimind.feature.settings
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,20 +25,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bilimind.core.common.error.AppError
@@ -44,6 +57,7 @@ import com.bilimind.core.common.model.ProviderKind
 import com.bilimind.core.common.repo.DarkMode
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.repo.UserPreferences
+import com.bilimind.core.common.repo.WorkBuddyAccount
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.HairlineDivider
 import com.bilimind.core.ui.component.PillTone
@@ -54,6 +68,9 @@ import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /**
@@ -74,6 +91,27 @@ fun SettingsRoute(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val cookieConfigured by viewModel.cookieConfigured.collectAsStateWithLifecycle()
+    val cookieNotice by viewModel.cookieNotice.collectAsStateWithLifecycle()
+    val cookieSavedTick by viewModel.cookieSavedTick.collectAsStateWithLifecycle()
+    val workBuddy by viewModel.workBuddy.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // 授权 URL 是一次性事件：先 consume 清空状态，再交给系统浏览器打开。用 authNonce 做 key，
+    // 重新发起授权时即使 URL 未变也会再次触发；consume 只清 authUrl 不动 nonce，
+    // 因此消费引发的重组不会重复打开浏览器。
+    LaunchedEffect(workBuddy.authNonce) {
+        val url = workBuddy.authUrl ?: return@LaunchedEffect
+        viewModel.consumeWorkBuddyAuthUrl()
+        val opened = openWorkBuddyAuthUrl(context, url)
+        if (!opened) {
+            // 打不开浏览器时轮询没有意义：授权页都出不来，用户不可能完成同意。
+            viewModel.reportWorkBuddyAuthUrlOpenFailure(
+                "无法打开浏览器完成 WorkBuddy 授权，请确认设备有可用的浏览器后重试。",
+            )
+        }
+    }
+
     SettingsScreen(
         preferences = preferences,
         error = error,
@@ -93,8 +131,43 @@ fun SettingsRoute(
         onDefaultSummaryProvider = viewModel::setDefaultSummaryProvider,
         onDefaultChatProvider = viewModel::setDefaultChatProvider,
         providers = providers,
+        cookieConfigured = cookieConfigured,
+        cookieNotice = cookieNotice,
+        cookieSavedTick = cookieSavedTick,
+        onSaveCookie = viewModel::saveCookie,
+        onDeleteCookie = viewModel::deleteCookie,
+        onDismissCookieNotice = viewModel::dismissCookieNotice,
+        workBuddy = workBuddy,
+        onWorkBuddyStartLogin = viewModel::startWorkBuddyLogin,
+        onWorkBuddyCancelLogin = viewModel::cancelWorkBuddyLogin,
+        onWorkBuddyLogout = viewModel::logoutWorkBuddy,
+        onDismissWorkBuddyNotice = viewModel::dismissWorkBuddyNotice,
     )
 }
+
+/**
+ * 用系统浏览器打开 WorkBuddy 授权页。
+ *
+ * 为什么用 Intent 交给系统浏览器而不是内置 WebView / Custom Tabs：开放平台授权页需要用户在
+ * 已有登录态的浏览器里确认授权，地址栏也能让用户核对域名；内置 WebView 会让用户难以确认
+ * 自己在给谁授权，还得自己维护登录态。返回 false 表示没有可用浏览器或系统拒绝启动，
+ * 由调用方交回 ViewModel 中止轮询。
+ */
+private fun openWorkBuddyAuthUrl(context: Context, url: String): Boolean =
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            // 设置页拿到的 context 不保证是 Activity（也可能是 Application）；
+            // 非 Activity 上下文启动 Activity 必须带 NEW_TASK，否则抛 AndroidRuntimeException。
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: RuntimeException) {
+        // 部分 ROM 对未知 scheme、被禁用的浏览器会抛 SecurityException 等运行时异常。
+        false
+    }
 
 /**
  * 设置页。
@@ -115,6 +188,10 @@ fun SettingsRoute(
  *   `isDefaultForChat` 为准（模型页的「总结默认」PILL 读的是同一标记），
  *   这样两个页面不会各显示一个「默认」；列表为空（尚未注入仓库或正在加载）时
  *   退回偏好里的 `defaultSummaryProviderId` / `defaultChatProviderId`。
+ * - [cookieConfigured] 只回显 B站 Cookie「有没有」，**不携带 Cookie 值**；
+ *   [cookieSavedTick] 每次保存成功递增，用来通知界面清空输入草稿（失败时保留，方便重试）。
+ * - [workBuddy] 是 WorkBuddy 账号分区的状态投影，同样**不携带 token**；授权 URL 由
+ *   [SettingsRoute] 用 Intent 一次性交给系统浏览器打开。
  */
 @Composable
 fun SettingsScreen(
@@ -137,6 +214,17 @@ fun SettingsScreen(
     onDefaultSummaryProvider: (String) -> Unit = {},
     onDefaultChatProvider: (String) -> Unit = {},
     providers: List<AiProviderConfig> = emptyList(),
+    cookieConfigured: Boolean = false,
+    cookieNotice: String? = null,
+    cookieSavedTick: Int = 0,
+    onSaveCookie: (String) -> Unit = {},
+    onDeleteCookie: () -> Unit = {},
+    onDismissCookieNotice: () -> Unit = {},
+    workBuddy: WorkBuddyUiState = WorkBuddyUiState(),
+    onWorkBuddyStartLogin: () -> Unit = {},
+    onWorkBuddyCancelLogin: () -> Unit = {},
+    onWorkBuddyLogout: () -> Unit = {},
+    onDismissWorkBuddyNotice: () -> Unit = {},
 ) {
     val extra = LocalBiliMindExtra.current
 
@@ -280,7 +368,20 @@ fun SettingsScreen(
                     HairlineDivider()
                 }
 
-                // 3. ASR --------------------------------------------------------
+                // 3. B站账号 ----------------------------------------------------
+                SettingsSection("B站账号") {
+                    CookieSettingRow(
+                        configured = cookieConfigured,
+                        notice = cookieNotice,
+                        savedTick = cookieSavedTick,
+                        onSave = onSaveCookie,
+                        onDelete = onDeleteCookie,
+                        onDismissNotice = onDismissCookieNotice,
+                    )
+                    HairlineDivider()
+                }
+
+                // 4. ASR --------------------------------------------------------
                 SettingsSection("ASR") {
                     ChoiceSettingRow(
                         title = "默认转写引擎",
@@ -302,7 +403,7 @@ fun SettingsScreen(
                     HairlineDivider()
                 }
 
-                // 4. AI 模型 ----------------------------------------------------
+                // 5. AI 模型 ----------------------------------------------------
                 SettingsSection("AI 模型") {
                     SettingRow(
                         title = "模型管理",
@@ -356,7 +457,21 @@ fun SettingsScreen(
                     HairlineDivider()
                 }
 
-                // 5. 下载管理 ---------------------------------------------------
+                // 6. WorkBuddy 账号 ----------------------------------------------
+                // 文案与限制说明在 WorkBuddyAccountSection 内：开放平台无移动应用类资质（R-01），
+                // 授权可能因审核失败；授权后也只能用平台默认模型、不能用积分、不支持多轮 messages。
+                SettingsSection("WorkBuddy 账号") {
+                    WorkBuddyAccountSection(
+                        state = workBuddy,
+                        onStartLogin = onWorkBuddyStartLogin,
+                        onCancelLogin = onWorkBuddyCancelLogin,
+                        onLogout = onWorkBuddyLogout,
+                        onDismissNotice = onDismissWorkBuddyNotice,
+                    )
+                    HairlineDivider()
+                }
+
+                // 7. 下载管理 ---------------------------------------------------
                 SettingsSection("下载管理") {
                     ChoiceSettingRow(
                         title = "下载并发",
@@ -412,7 +527,7 @@ fun SettingsScreen(
                     HairlineDivider()
                 }
 
-                // 6. 存储与缓存 -------------------------------------------------
+                // 8. 存储与缓存 -------------------------------------------------
                 SettingsSection("存储与缓存") {
                     // 这里没有放「清理缓存」按钮：feature/settings 既没有缓存目录的访问能力，
                     // 也没有接入真实的清理用例。放一个点不动的按钮比没有按钮更糟，
@@ -426,7 +541,7 @@ fun SettingsScreen(
                     HairlineDivider()
                 }
 
-                // 7. 隐私与安全 -------------------------------------------------
+                // 9. 隐私与安全 -------------------------------------------------
                 SettingsSection("隐私与安全") {
                     SettingRow(
                         title = "本地优先",
@@ -441,13 +556,13 @@ fun SettingsScreen(
                     HairlineDivider()
                     SettingRow(
                         title = "凭据存储",
-                        subtitle = "API Key 与 WorkBuddy 登录令牌由 Android Keystore 生成的密钥加密后保存在本机；" +
+                        subtitle = "API Key、WorkBuddy 登录令牌与 B站 Cookie 由 Android Keystore 生成的密钥加密后保存在本机；" +
                             "界面不回填明文，日志对 key / token / cookie / authorization 字段自动打码。",
                     )
                     HairlineDivider()
                 }
 
-                // 8. 关于 --------------------------------------------------------
+                // 10. 关于 -------------------------------------------------------
                 SettingsSection("关于") {
                     SettingRow(
                         title = "版本",
@@ -716,6 +831,364 @@ private fun AsrStatusLine(providerId: String) {
             color = extra.textTertiary,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/**
+ * B站 Cookie 设置块：状态 + 遮蔽输入 + 保存 / 删除。
+ *
+ * 三条安全约束（与模型页的 API Key 同一套思路）：
+ * 1. 输入框永远从空开始，**不回填**已保存的 Cookie——连掩码也不回填，掩码同样泄漏长度与前缀；
+ * 2. 用 [PasswordVisualTransformation] 遮蔽输入，草稿用 `remember` 而不是 `rememberSaveable`：
+ *    后者会把凭据写进系统保存的实例状态，可能落盘或被跨进程带出；
+ * 3. 只有保存成功（[savedTick] 递增）才清空输入草稿；失败时保留内容，用户不用重新复制。
+ *
+ * 为什么「留空不修改」：输入为空时保存按钮禁用，ViewModel 里再兜一次底；删除只能点
+ * 「删除已保存的 Cookie」，误点保存不会把已配好的 Cookie 清掉。
+ */
+@Composable
+private fun CookieSettingRow(
+    configured: Boolean,
+    notice: String?,
+    savedTick: Int,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit,
+    onDismissNotice: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    // 不用 rememberSaveable：Cookie 是登录凭据，不该进入系统保存的实例状态（可能落盘）。
+    var draft by remember { mutableStateOf("") }
+
+    // 每次成功保存 savedTick +1，只清成功的那一次；失败时保留草稿。
+    // 首次进入或旋转重建时 tick 可能已大于 0，但草稿本来就是空的，清空无副作用。
+    LaunchedEffect(savedTick) {
+        if (savedTick > 0) draft = ""
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "B站 Cookie",
+                style = MaterialTheme.typography.titleSmall,
+                color = extra.textPrimary,
+            )
+            Spacer(Modifier.width(Space.sm))
+            StatusPill(
+                text = if (configured) "已配置" else "未配置",
+                tone = if (configured) PillTone.SUCCESS else PillTone.NEUTRAL,
+            )
+        }
+        Text(
+            text = "用于需要登录才能取到的字幕、高码率音频等。Cookie 只经 Android Keystore 加密保存在本机、" +
+                "不上传；解析请求会自动带上。未配置时按匿名访问，部分内容可能取不到。",
+            style = MaterialTheme.typography.bodySmall,
+            color = extra.textSecondary,
+        )
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { value ->
+                draft = value
+                // 用户重新输入时收起上一次的成功回执，避免「已保存」和正在编辑的新值同时出现。
+                if (notice != null) onDismissNotice()
+            },
+            placeholder = {
+                Text(
+                    text = "粘贴 SESSDATA 等 Cookie（留空不修改）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.textTertiary,
+                )
+            },
+            singleLine = true,
+            // 设置页可能被旁人看到或被录屏；Cookie 等价于登录凭据，绝不显示明文。
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { onSave(draft) },
+                enabled = draft.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = Space.sm),
+            ) {
+                Text(
+                    text = "保存 Cookie",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (draft.isNotBlank()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        extra.textTertiary
+                    },
+                )
+            }
+            if (configured) {
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                ) {
+                    Text(
+                        text = "删除已保存的 Cookie",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extra.danger,
+                    )
+                }
+            }
+        }
+        if (!notice.isNullOrBlank()) {
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.success,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WorkBuddy 账号分区
+// ---------------------------------------------------------------------------
+
+/**
+ * WorkBuddy 账号分区：连接状态 + 发起/取消授权 + 退出 + 能力与资质限制说明。
+ *
+ * 为什么把限制说明写在分区里而不是只在文档里：开放平台没有「手机 App / Web 应用」类第三方
+ * 应用资质（docs/02-风险清单.md R-01），本项目只能按「硬件接入」注册，审核可能不过；
+ * 且授权后 capabilities 也受限（docs/01-技术实施方案.md 6.5：不支持选择模型、不支持使用
+ * 你的积分、不支持多轮 messages 数组）。不提前说清楚，用户遇到授权失败时只会以为是自己
+ * 操作错了，或者以为连接成功后能当通用大模型用。
+ */
+@Composable
+private fun WorkBuddyAccountSection(
+    state: WorkBuddyUiState,
+    onStartLogin: () -> Unit,
+    onCancelLogin: () -> Unit,
+    onLogout: () -> Unit,
+    onDismissNotice: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "账号状态",
+                style = MaterialTheme.typography.titleSmall,
+                color = extra.textPrimary,
+            )
+            Spacer(Modifier.width(Space.sm))
+            when {
+                !state.available -> StatusPill(text = "不可用", tone = PillTone.NEUTRAL)
+                state.authorizing -> StatusPill(text = "授权中", tone = PillTone.WARNING)
+                state.loading -> StatusPill(text = "读取中", tone = PillTone.NEUTRAL)
+                state.account.loggedIn && isWorkBuddyExpired(state.account) ->
+                    StatusPill(text = "已过期", tone = PillTone.WARNING)
+                state.account.loggedIn -> StatusPill(text = "已连接", tone = PillTone.SUCCESS)
+                else -> StatusPill(text = "未连接", tone = PillTone.NEUTRAL)
+            }
+        }
+        Text(
+            text = workBuddyStatusText(state),
+            style = MaterialTheme.typography.bodySmall,
+            color = extra.textSecondary,
+        )
+
+        if (!state.available) {
+            Text(
+                text = "当前版本未接入 WorkBuddy 账号服务，无法在这里连接或管理 WorkBuddy 账号。",
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.textTertiary,
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    state.authorizing -> {
+                        TextButton(
+                            onClick = onCancelLogin,
+                            contentPadding = PaddingValues(horizontal = Space.sm),
+                        ) {
+                            Text(
+                                text = "取消授权",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = extra.danger,
+                            )
+                        }
+                    }
+                    state.account.loggedIn -> {
+                        if (isWorkBuddyExpired(state.account)) {
+                            // 授权过期后旧的 token 已不能用；重新授权会覆盖旧凭据，不必先退出。
+                            TextButton(
+                                onClick = onStartLogin,
+                                enabled = !state.loading,
+                                contentPadding = PaddingValues(horizontal = Space.sm),
+                            ) {
+                                Text(
+                                    text = "重新连接",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (state.loading) {
+                                        extra.textTertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = onLogout,
+                            enabled = !state.loading,
+                            contentPadding = PaddingValues(horizontal = Space.sm),
+                        ) {
+                            Text(
+                                text = "退出登录",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (state.loading) extra.textTertiary else extra.danger,
+                            )
+                        }
+                    }
+                    else -> {
+                        TextButton(
+                            onClick = onStartLogin,
+                            enabled = !state.loading,
+                            contentPadding = PaddingValues(horizontal = Space.sm),
+                        ) {
+                            Text(
+                                text = "连接 WorkBuddy",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (state.loading) {
+                                    extra.textTertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 回执优先于读取错误：操作结果（已连接/已取消/失败原因）比旧的后台读取错误更贴近当下。
+        val noticeText = state.notice ?: state.accountError
+        if (!noticeText.isNullOrBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = noticeText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.notice == null && state.accountError != null) {
+                        extra.danger
+                    } else {
+                        extra.textSecondary
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onDismissNotice,
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                ) {
+                    Text(
+                        text = "知道了",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
+        // 限制说明始终展示（不论是否已连接）：用户需要在授权前就知道授权后能做什么、不能做什么。
+        Text(
+            text = "平台资质限制：WorkBuddy 开放平台目前只有「硬件接入」「积分兑换」两类第三方应用，" +
+                "没有手机 App / Web 应用类资质（风险清单 R-01）。本项目只能按「硬件接入」注册，" +
+                "审核可能不通过；若审核不过或授权失败，这里的连接将无法使用，但不影响 DeepSeek 与其他模型服务。",
+            style = MaterialTheme.typography.bodySmall,
+            color = extra.textSecondary,
+        )
+        Text(
+            text = "能力限制：授权后 WorkBuddy 仅作为备用模型通道，不支持选择模型（只能用平台默认模型）、" +
+                "不支持扣除你的积分、不支持多轮 messages 数组；需要这些能力时请使用其他模型服务。",
+            style = MaterialTheme.typography.bodySmall,
+            color = extra.textSecondary,
+        )
+        Text(
+            text = "连接后 OAuth 凭据只经 Android Keystore 加密保存在本机、不上传；授权页在系统浏览器中打开，" +
+                "完成后回到本页自动刷新。授权等待期间离开本页会自动取消，不在后台继续轮询。",
+            style = MaterialTheme.typography.bodySmall,
+            color = extra.textTertiary,
+        )
+    }
+}
+
+/** 账号分区的状态说明文案；纯函数，便于单测与其它页面复用同一口径。 */
+private fun workBuddyStatusText(state: WorkBuddyUiState): String {
+    val account = state.account
+    return when {
+        !state.available -> "未接入 WorkBuddy 账号服务。"
+        state.authorizing -> "已打开浏览器授权页，请在浏览器中登录并确认授权；完成后回到本页会自动刷新。" +
+            "若离开本页（返回上一级），本次授权会自动取消。"
+        state.loading -> "正在读取 WorkBuddy 账号信息…"
+        account.loggedIn -> buildWorkBuddyAccountLine(account)
+        else -> "未连接。点击「连接 WorkBuddy」会在系统浏览器中打开授权页，授权完成后自动保存凭据。"
+    }
+}
+
+/**
+ * 已连接账号的摘要行。昵称/域名/UID 都可能缺失（平台未返回或资料拉取失败），
+ * 缺失的字段整项省略，不显示「null」或空标签。
+ */
+private fun buildWorkBuddyAccountLine(account: WorkBuddyAccount): String {
+    val name = account.nickname?.takeIf { it.isNotBlank() } ?: "WorkBuddy 账号"
+    val parts = mutableListOf("已连接：" + name)
+    account.domain?.takeIf { it.isNotBlank() }?.let { parts += "域名 " + it }
+    account.uid?.takeIf { it.isNotBlank() }?.let { parts += "UID " + maskWorkBuddyUid(it) }
+    formatWorkBuddyExpiry(account.expiresAtEpochSeconds)?.let { parts += it }
+    return parts.joinToString("；")
+}
+
+/**
+ * uid 只做部分回显：设置页可能被旁人看到或被截屏，完整账号 id 没必要露出来，
+ * 用户能凭前后几位辨认自己的账号即可。
+ */
+private fun maskWorkBuddyUid(uid: String): String = when {
+    uid.length <= 4 -> "****"
+    else -> uid.take(2) + "****" + uid.takeLast(2)
+}
+
+/**
+ * 授权是否已过期：`expiresAtEpochSeconds == 0` 表示平台未下发 expiresIn，一律不算过期，
+ * 与 [formatWorkBuddyExpiry] 同口径；异常大的时间戳按「未过期」处理，避免设置页崩溃。
+ */
+private fun isWorkBuddyExpired(account: WorkBuddyAccount): Boolean {
+    val expiresAt = account.expiresAtEpochSeconds
+    if (expiresAt <= 0L) return false
+    return try {
+        !Instant.ofEpochSecond(expiresAt).isAfter(Instant.now())
+    } catch (e: RuntimeException) {
+        false
+    }
+}
+
+/**
+ * 把凭据过期时间（epoch 秒）格式化成可读文案。
+ *
+ * 0 表示平台下发时没有 expiresIn（WorkBuddyAuth 写 0），**不是「已过期」**：返回 null
+ * 让调用方整句省略，绝不能拿 0 去和当前时间比较后显示过期。
+ */
+private fun formatWorkBuddyExpiry(expiresAtEpochSeconds: Long): String? {
+    if (expiresAtEpochSeconds <= 0L) return null
+    return try {
+        val instant = Instant.ofEpochSecond(expiresAtEpochSeconds)
+        val expired = !instant.isAfter(Instant.now())
+        val formatted = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+            .withZone(ZoneId.systemDefault())
+            .format(instant)
+        if (expired) "授权已于 " + formatted + " 过期，请退出后重新连接" else "授权有效期至 " + formatted
+    } catch (e: RuntimeException) {
+        // 极端时间戳（超出 java.time 范围）格式化失败时宁可不显示，也不能让设置页崩掉。
+        null
     }
 }
 

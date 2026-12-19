@@ -2,6 +2,8 @@ package com.bilimind.app.di
 
 import android.content.Context
 import android.app.ActivityManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.bilimind.core.common.dispatch.AppDispatchers
 import com.bilimind.core.common.dispatch.DefaultAppDispatchers
 import com.bilimind.core.common.log.AppLogger
@@ -19,6 +21,7 @@ import com.bilimind.core.common.repo.SecretStore
 import com.bilimind.core.common.repo.SummaryRepository
 import com.bilimind.core.common.repo.TranscriptRepository
 import com.bilimind.core.common.repo.VideoRepository
+import com.bilimind.core.common.repo.WorkBuddyAccountGateway
 import com.bilimind.core.common.repo.AsrProvider
 import com.bilimind.core.common.repo.SecretKeys
 import com.bilimind.core.common.repo.VideoChatEngine
@@ -37,6 +40,7 @@ import com.bilimind.core.database.repo.TranscriptRepositoryImpl
 import com.bilimind.core.database.repo.VideoRepositoryImpl
 import com.bilimind.core.network.HttpClientFactory
 import com.bilimind.core.security.SecurityModule
+import com.bilimind.data.llm.ConnectionTester
 import com.bilimind.data.llm.workbuddy.WorkBuddyAiProvider
 import com.bilimind.data.llm.workbuddy.WorkBuddyAuth
 import com.bilimind.data.llm.workbuddy.WorkBuddyCatalog
@@ -49,6 +53,7 @@ import com.bilimind.data.asr.AsrEngine
 import com.bilimind.data.asr.AsrProviderFactory
 import com.bilimind.data.asr.SenseVoiceBridgeReflective
 import com.bilimind.data.media.AudioExtractorImpl
+import com.bilimind.data.download.DownloadEngine
 import com.bilimind.data.parser.BiliParser
 import com.bilimind.data.parser.BiliParserImpl
 import com.bilimind.app.pipeline.TranscribeCoordinator
@@ -120,7 +125,7 @@ class AppGraph(context: Context) {
      * 不做网络，所以由下面的 [videoRepository] 通过 [ParserVideoRepository] 组合。
      */
     val biliParser: BiliParser by lazy {
-        BiliParserImpl()
+        BiliParserImpl(cookieProvider = SecretBackedCookieProvider(secretStore))
     }
 
     val videoRepository: VideoRepository by lazy {
@@ -138,6 +143,18 @@ class AppGraph(context: Context) {
         DownloadRepositoryImpl(database, dispatchers)
     }
 
+    /**
+     * 分块并发下载引擎：下载页与转写音频下载共用这一个实例。
+     *
+     * 为什么必须共享：引擎内部用 `activeJobs` 限制「同时最多 2 个任务」并按 taskId 缓存
+     * spec，两个实例会各自维护名额、互相 abort 同一个 taskId；共用一个实例后
+     * 转写里的音频任务也会出现在下载页，取消/进度语义一致。
+     * 存储余量校验沿用引擎默认的 `usableSpaceFor`（与下载页一致）。
+     */
+    val downloadEngine: DownloadEngine by lazy {
+        DownloadEngine(tasks = downloadRepository, dispatchers = dispatchers)
+    }
+
     val summaryRepository: SummaryRepository by lazy {
         SummaryRepositoryImpl(database, dispatchers)
     }
@@ -153,7 +170,11 @@ class AppGraph(context: Context) {
      * 避免「用户删了 Key，列表还显示已配置」。
      */
     val aiModelRepository: AiModelRepository by lazy {
-        AiModelRepositoryImpl(database, secretStore, dispatchers)
+        ConnectionTestingAiModelRepository(
+            delegate = AiModelRepositoryImpl(database, secretStore, dispatchers),
+            secretStore = secretStore,
+            tester = ConnectionTester(secretStore = secretStore),
+        )
     }
 
     /**
@@ -200,6 +221,16 @@ class AppGraph(context: Context) {
      */
     val workBuddyAuth: WorkBuddyAuth by lazy {
         WorkBuddyAuth(workBuddyHttp, secretStore)
+    }
+
+    /**
+     * WorkBuddy 账号网关：设置页经此完成 OAuth 授权、轮询与退出。
+     *
+     * 用适配器而不是直接把 WorkBuddyAuth 交给设置页：feature 模块不能依赖 data:llm，
+     * 且 token 只留在组合根与加密存储里，界面拿到的 WorkBuddyAccount 不含任何凭据。
+     */
+    val workBuddyAccountGateway: WorkBuddyAccountGateway by lazy {
+        WorkBuddyAccountGatewayAdapter(workBuddyAuth)
     }
 
     /**
@@ -370,6 +401,19 @@ class AppGraph(context: Context) {
             preferences = preferencesStore,
             dispatchers = dispatchers,
             cacheDir = File(appContext.cacheDir, "transcribe"),
+            downloadEngine = downloadEngine,
+            downloadRepository = downloadRepository,
+            // 判定「仅 Wi-Fi 下载」：Wi-Fi 与以太网都算不计费网络。
+            // 拿不到 ConnectivityManager / activeNetwork / NetworkCapabilities 时返回 false
+            // （按离线/计费网络处理），宁可拦下让用户连 Wi-Fi，也不在移动数据上偷跑几 MB 音频。
+            isOnWifi = {
+                val manager = appContext.getSystemService(ConnectivityManager::class.java)
+                val network = manager?.activeNetwork
+                val capabilities =
+                    if (manager != null && network != null) manager.getNetworkCapabilities(network) else null
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+            },
         )
     }
 
