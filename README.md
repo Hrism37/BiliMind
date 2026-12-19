@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.0 debug，截至 `430b2ad`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-430b2ad)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.0 debug，代码/测试基线 `430b2ad`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-430b2ad)。最新提交 `ae11b53` 按用户决定回退了曾短暂加入的「本地模型下载/管理」入口并同步文档，代码树与 `430b2ad` 一致（run `50424735735`：`assemble` 与 `unit-tests` 均通过，708 用例）。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -344,7 +344,7 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 - CI 两个 job：`assemble`（debug APK，artifact `bilimind-debug-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
 - 用例数（CI run `50419096498`，commit `430b2ad` 的 `unit-test-reports` 汇总）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
-- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `430b2ad`，run `50419096498`）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
+- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `ae11b53`，run `50424735735`；代码树与 `430b2ad` 一致）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
 - 未在 CI 验证、需真机手工验证的项目（完整步骤见 [测试报告](docs/07-测试报告.md) 第 2 节）：
   - B 站线上接口、WBI、字幕登录与风控（`-352`/412 等）；
   - 真实 `.m4s` 样本的 fMP4 demux、MediaCodec 解码、重采样与长音频切段；
