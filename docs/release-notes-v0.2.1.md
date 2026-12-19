@@ -20,8 +20,12 @@
 
 ## 2. 测试与构建
 
-- 待本次 CI 完成后补充：run id、commit、测试套件/用例数、APK 大小与 SHA-256。
-- 产物存档路径：`/sdcard/DSH/BiliMind/release/`。
+- GitHub Actions run `50511744245`（commit `fd9e4c3`，本地 `c037406`）：`assemble` **success**、`unit-tests` **success**；**55 个测试套件，747 个用例，0 失败 0 错误 0 跳过**（app 75 / core 47 / data 477 / feature 148）。
+- 首次推送 run `50511067235` 的 `assemble` 已通过，`unit-tests` 因 `WorkBuddyModelSyncTest` 断言参数顺序编译失败，已修复并重跑通过。
+- 产物：
+  - `bilimind-release-0.2.1.apk`：**2,619,787 字节**，versionName `0.2.1` / versionCode 5，SHA-256 `44322fabde8542bdadbbdb9d22f8be88afa891d87202202553e870f6a0daa41f`，`apksigner verify` 通过（项目 release 证书）。
+  - `bilimind-debug-fd9e4c3.apk`：**24,282,635 字节**，versionName `0.2.1-debug` / versionCode 5，SHA-256 `85818b1cfe7ae2405d826f27c720cac900a6203369fc32d752eec5b11e4eb8f0`。
+  - 均存档于 `/sdcard/DSH/BiliMind/release/`。
 
 ## 3. 验证状态（如实说明）
 
