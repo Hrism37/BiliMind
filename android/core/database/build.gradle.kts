@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 android {
@@ -33,12 +34,14 @@ kotlin {
     }
 }
 
+room {
+    // Room Gradle Plugin 把 debug/release 的 schema 先输出到各自 variant 的 build 目录，
+    // 再由 copy 任务串行同步到版本库目录，避免两个 KSP 任务并行读写同一个 schema 文件时
+    // 读到写了一半的 JSON（JsonDecodingException: EOF）。
+    schemaDirectory("$projectDir/schemas")
+}
+
 ksp {
-    // `@Database(exportSchema = true)` 要求把生成的 schema JSON 落盘，否则 Room 会报
-    // "Schema export directory is not provided to the annotation processor so we cannot export
-    // the schema. You can either provide room.schemaLocation ... or set exportSchema to false."
-    // 这些 JSON 是将来写 Migration 和跑 MigrationTestHelper 的唯一依据，必须进版本库。
-    arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.incremental", "true")
 }
 
