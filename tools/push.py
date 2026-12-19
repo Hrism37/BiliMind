@@ -129,17 +129,21 @@ def main() -> int:
             uploaded += 1
             tree_items.append({"path": path, "mode": mode, "type": "blob", "sha": blob})
             continue
+        # 通过 stdin 传 JSON：单文件 base64 超过 128KB（Linux 单个参数上限）时，
+        # 用 `-f content=...` 会触发 OSError: [Errno 7] Argument list too long。
+        blob_payload = json.dumps(
+            {"content": git_show_b64(local_sha, path), "encoding": "base64"}
+        )
         new_sha = gh(
             "api",
             "-X",
             "POST",
             f"repos/{REPO}/git/blobs",
-            "-f",
-            f"content={git_show_b64(local_sha, path)}",
-            "-f",
-            "encoding=base64",
+            "--input",
+            "-",
             "--jq",
             ".sha",
+            input_data=blob_payload,
         ).strip()
         tree_items.append({"path": path, "mode": mode, "type": "blob", "sha": new_sha})
         uploaded += 1
