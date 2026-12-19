@@ -271,7 +271,7 @@ https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/asr
 |---|---|---|
 | sherpa-onnx（代码） | **Apache-2.0**（k2-fsa/sherpa-onnx） | 可商用，需保留 NOTICE |
 | SenseVoice 模型权重 | **已核实（2026-12-19）**：官方模型卡为 FunASR 模型开源协议 v1.1（可用/可改/可分享，§2.2 署名与保留模型名；维护者澄清允许商用官方权重）；仓库源码 MIT；ModelScope 元数据标 Apache-2.0 与 HF 不一致；sherpa-onnx 作者转换版无独立许可文本 | 官方权重可商用（附署名/模型名义务）；转换版分发前另核 |
-| Silero VAD | 上游 snakers4/silero-vad 为 **MIT**（未在本机核实 LICENSE 原文） | 可商用 |
+| Silero VAD | 上游 snakers4/silero-vad 为 **MIT**（2026-12-19 已核实原文并存档 `docs/licenses/Silero-VAD-LICENSE.txt`） | 可商用 |
 
 > **核实记录（2026-12-19）**：原文已存档于 `docs/licenses/`（SenseVoice MIT、FunASR MODEL_LICENSE v1.1、sherpa-onnx Apache-2.0）。要点：代码与权重分开授权；官方权重按 FunASR 模型开源协议 v1.1，§2.2 要求署名来源与作者并保留模型名称；ModelScope `iic/SenseVoiceSmall` 元数据标 Apache-2.0，与 HF 模型卡/FunASR 协议不一致，发布前以 FunASR 协议为准并保留两份证据；转换版（csukuangfj/sherpa-onnx-sense-voice-…）LICENSE 仅指向 FunASR 仓库，分发前需复核。
 
