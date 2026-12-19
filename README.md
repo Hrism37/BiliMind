@@ -390,7 +390,7 @@ BiliMind/
 
 - **项目自身 LICENSE**：仓库目前**没有 `LICENSE` 文件**，默认保留所有权利；**建议发布前补上**（例如 Apache-2.0，或由所有者决定），并在 README 标明 SPDX 标识。
 - 第三方依赖以 Apache-2.0 为主；**JUnit 4 为 EPL-1.0**；具体版本、模块与许可证表见 **[docs/06-许可证清单.md](docs/06-许可证清单.md)**。
-- **SenseVoice 模型权重许可证未最终核实**（Hugging Face 元数据 `license=None`，LICENSE 原文未取到；见 `docs/asr-feasibility.md` 与 `docs/02` R-05b）。本仓库**不打包模型**；在许可证核实前不要打包或提供模型下载；若后续实现运行时下载，必须在 UI 显示来源与许可。
+- **SenseVoice 模型权重许可证已核实（2026-12-19）**：官方模型卡指向 FunASR 模型开源协议 v1.1（可自由使用/修改/分享，但 §2.2 要求署名来源与作者、保留模型名称；§3 为免责声明；维护者澄清遵守协议时允许商用官方权重）；SenseVoice 源码为 MIT；ModelScope 元数据标 Apache-2.0 与 HF 不一致；sherpa-onnx 作者转换版无独立许可文本，需另行核对。原文存档见 [docs/licenses/](./licenses/README.md)，详述见 `docs/06` 第 5 节与 `docs/02` R-05b。本仓库**不打包、不下载模型**；若后续分发官方或转换权重，须在「关于/开源许可」页显示署名、来源与许可。
 - 当前构建**没有**引入 sherpa-onnx / ONNX Runtime / FFmpeg 等第三方推理或媒体库；若后续引入，需补齐其许可证（sherpa-onnx 代码 Apache-2.0、ONNX Runtime MIT，需核实版本与 NOTICE）。
 - 自研算法（fMP4 demux、重采样、能量切段、WBI 签名、BM25、提示词等）来源见 `docs/06-许可证清单.md` 第 6 节；均基于公开规范/资料或自研实现。
 
@@ -419,13 +419,13 @@ BiliMind/
 | SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（若 `autoFallbackToAsr` 开启则回退 DeepSeek 云端）；无模型下载/导入 UI | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
 | 下载页不能新建任务；跨进程续传缺直链 | 下载任务由转写流程创建；进程重启后任务被重置为暂停，点「继续」会如实提示重新添加（`DownloadRepository` 不保存 url/headers/spec） | `feature/download`、`data/download/DownloadEngine.kt`（`specCache`） |
 | 首页磁铁动画（已澄清为磁贴，不实施） | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现；用户已确认「磁铁就是磁贴」，设计稿中的磁铁动画不再实施 | `feature/home` |
-| 本地 ASR 许可证未核实 | SenseVoice 权重许可原文未取到，发版前必须核对 | `docs/06-许可证清单.md` |
+| 本地 ASR 模型分发义务 | 权重许可已核实（2026-12-19）：官方权重按 FunASR 模型开源协议 v1.1，分发时须署名来源与作者、保留模型名称；转换版条款另核。当前构建不打包/不分发权重 | `docs/licenses/`、`docs/06-许可证清单.md` |
 | 全链路未在真机验证 | Android 系统 API、真实网络/风控、真实媒体样本、真实模型只能「编译 + JVM 单测通过」，不等于功能已验证 | `docs/07-测试报告.md` §2 |
 | WorkBuddy 非官方协议 | 已可 OAuth 登录，但属非官方客户端协议，有账号风控 / 合规风险，接口可能变更 | `docs/04-workbuddy-protocol.md` |
 
 ### 12.2 文档与代码不一致提示
 
-- `docs/01` 中「首页磁铁 96dp 动画」仍属于方案/规划描述（用户已澄清「磁铁就是磁贴」，不再实施）；其余能力（BM25 检索、连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
+- `docs/01` 中「首页磁铁 96dp 动画」已标注为历史方案（用户已澄清「磁铁就是磁贴」，不再实施）；其余能力（BM25 检索、连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
 - BM25 检索是「候选池上的 BM25」：候选池通过 `TranscriptRepository.searchSegments` 的 `LIKE` 召回，未命中的片段进不了候选池；IDF/avgdl 在候选池上统计，分数只在单次查询内可比（见 `data/rag/Bm25RagRetriever.kt` KDoc）。若后续要真正的全库 BM25，需给 `TranscriptRepository` 补 `getAllSegments(bvid)`。
 - 需求文档「第十九章 A–F 验收清单」未保存在仓库，无法逐字对照；测试报告按能力域给出近似覆盖矩阵。
 - 模块总数实际为 **21 个**（见 `android/settings.gradle.kts`），不是规划口径中的约 24 个。

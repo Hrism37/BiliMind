@@ -265,15 +265,15 @@ https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/asr
 
 `sherpa-onnx-vad-models` / `sherpa-onnx-silero-vad` 这两个 HF repo 名**都是 404**，别用错（`deepghs/silero-vad-onnx` 里也有 `silero_vad.onnx` 2,327,524 字节，但那是 2.x 版，**与 sherpa-onnx 要求的 v4/v5 不兼容**，不要图省事拿那个）。
 
-### 2.3 许可证（部分未验证）
+### 2.3 许可证（2026-12-19 已核实核心项）
 
 | 组件 | 许可证 | 商用 |
 |---|---|---|
 | sherpa-onnx（代码） | **Apache-2.0**（k2-fsa/sherpa-onnx） | 可商用，需保留 NOTICE |
-| SenseVoice 模型权重 | **未验证**。HF repo API 返回 `cardData.license = None`；`LICENSE` 文件请求返回 307 重定向未跟随 | **必须自己去看一眼**：上游 FunAudioLLM/SenseVoice 声称 MIT / Apache-2.0 一类的宽松许可，但本机未取到原文。**上线前必须确认，这是法务红线** |
+| SenseVoice 模型权重 | **已核实（2026-12-19）**：官方模型卡为 FunASR 模型开源协议 v1.1（可用/可改/可分享，§2.2 署名与保留模型名；维护者澄清允许商用官方权重）；仓库源码 MIT；ModelScope 元数据标 Apache-2.0 与 HF 不一致；sherpa-onnx 作者转换版无独立许可文本 | 官方权重可商用（附署名/模型名义务）；转换版分发前另核 |
 | Silero VAD | 上游 snakers4/silero-vad 为 **MIT**（未在本机核实 LICENSE 原文） | 可商用 |
 
-> **风险提示**：SenseVoice 权重的许可证我**没有拿到原文**。FunAudioLLM 的 SenseVoice 仓库通常标 Apache-2.0，但「模型权重」与「代码」可能分开授权。请在 CI 里把 `LICENSE` 原文拉下来存档再发版。
+> **核实记录（2026-12-19）**：原文已存档于 `docs/licenses/`（SenseVoice MIT、FunASR MODEL_LICENSE v1.1、sherpa-onnx Apache-2.0）。要点：代码与权重分开授权；官方权重按 FunASR 模型开源协议 v1.1，§2.2 要求署名来源与作者并保留模型名称；ModelScope `iic/SenseVoiceSmall` 元数据标 Apache-2.0，与 HF 模型卡/FunASR 协议不一致，发布前以 FunASR 协议为准并保留两份证据；转换版（csukuangfj/sherpa-onnx-sense-voice-…）LICENSE 仅指向 FunASR 仓库，分发前需复核。
 
 ---
 
@@ -587,7 +587,7 @@ data class AsrChunk(
 |---|---|---|---|
 | 1 | **`MediaExtractor` 读不了 fMP4 m4s** | **高** | 不用它。自研 demux（`moof→traf→trun`）已验证可出 9952 帧。demux 模块单独写单测（喂 box 二进制，断言帧数/size/offset） |
 | 2 | **`esds`/AudioSpecificConfig 提取**：本样本 `mp4a` 后跟 4 字节 0 而非 `esds` box，`csd-0` 拿不到会导致 `MediaCodec` configure 失败 | **高** | 兜底策略：① 在 `stsd` 剩余字节里暴力扫 MPEG-4 descriptor tag `0x05`；② 用 `ffprobe` 预生成的 extradata 硬编码表（AAC-LC 48k stereo 的 ASC 是固定 2 字节 `0x11 0x90`）；③ **需实测确认**，这是当前唯一未闭环的技术细节 |
-| 3 | **SenseVoice 权重许可证未取到原文** | **中**（法务） | 发版前把 HF repo 的 `LICENSE` 拉下来存档；若为 Apache-2.0 则保留 NOTICE，若有限制则降级为可选下载 |
+| 3 | ~~SenseVoice 权重许可证未取到原文~~ **已核实（2026-12-19）** | 低（合规义务） | 官方权重按 FunASR MODEL_LICENSE v1.1（§2.2 署名+保留模型名）；原文已存档 `docs/licenses/`；转换版分发前另核；当前不打包/不分发 |
 | 4 | **239 MB 模型 + 400 MB 峰值内存**，低端机 OOM | **中** | 独立进程 + 前台服务 + `isLowRamDevice` 禁用本地 ASR + `onTrimMemory` 释放 |
 | 5 | 嘈杂/BGM 素材识别质量骤降（实测 8 s 段只出 `The。`） | **中** | 用 `event` 字段过滤 `<|BGM|>` 段；VAD 前置降噪；UI 上明确标注「置信度低」；必要时切换到云端 |
 | 6 | DeepSeek 429/503 + 50 并发上限 | **中** | 本地令牌桶 5 并发 + 指数退避（429 退避到 2s/4s/8s）；失败段标记后重试；`request_id` 落库便于对账 |
