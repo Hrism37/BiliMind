@@ -23,7 +23,6 @@ import com.bilimind.core.common.repo.TranscriptRepository
 import com.bilimind.core.common.repo.VideoRepository
 import com.bilimind.core.common.repo.WorkBuddyAccountGateway
 import com.bilimind.core.common.repo.AsrProvider
-import com.bilimind.core.common.repo.LocalAsrModelManager
 import com.bilimind.core.common.repo.SecretKeys
 import com.bilimind.core.common.repo.VideoChatEngine
 import com.bilimind.core.common.repo.VideoSummarizer
@@ -53,8 +52,6 @@ import com.bilimind.data.llm.summarize.VideoSummarizerImpl
 import com.bilimind.data.asr.AsrConfig
 import com.bilimind.data.asr.AsrEngine
 import com.bilimind.data.asr.AsrProviderFactory
-import com.bilimind.data.asr.OkHttpModelFileFetcher
-import com.bilimind.data.asr.SenseVoiceModelManager
 import com.bilimind.data.asr.SenseVoiceBridgeReflective
 import com.bilimind.data.media.AudioExtractorImpl
 import com.bilimind.data.download.DownloadEngine
@@ -92,14 +89,6 @@ class AppGraph(context: Context) {
      * 用 `SupervisorJob`：启动恢复失败不能连坐其它协程；与 [downloadEngine] 的引擎作用域同寿。
      */
     private val startupScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
-
-    /**
-     * 本地模型下载的后台作用域。
-     *
-     * 与设置页生命周期解耦：用户下载 SenseVoice 模型时可以离开设置页，下载继续；
-     * 与 [startupScope] 分开，避免下载取消/失败影响启动恢复任务，反之亦然。
-     */
-    private val modelDownloadScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
     /**
      * 密钥存储。所有 token / API Key 的唯一落盘点。
@@ -398,23 +387,6 @@ class AppGraph(context: Context) {
     /** SenseVoice 模型目录（模型下载/导入也写到这里，与 AsrConfig KDoc 约定一致）。 */
     val asrModelDir: String by lazy {
         File(appContext.noBackupFilesDir, "asr/sensevoice").absolutePath
-    }
-
-    /**
-     * SenseVoice 本地模型的下载与管理器（进程级单例）。
-     *
-     * - 文件落在 [asrModelDir]：下载完成后 [createAsrProvider] 现读目录即可看到，无需刷新缓存。
-     * - 下载协程跑在 [modelDownloadScope]，不随设置页销毁而取消；设置页通过 [LocalAsrModelManager.state]
-     *   观察进度，回到页面时自动显示当前状态。
-     * - 用 [HttpClientFactory.download]（60s 读超时）而不是 generic：模型文件 240 MB，默认 30s 读超时
-     *   在慢网络上会反复超时。
-     */
-    val senseVoiceModelManager: LocalAsrModelManager by lazy {
-        SenseVoiceModelManager(
-            modelDir = File(asrModelDir),
-            fetcher = OkHttpModelFileFetcher(HttpClientFactory.download),
-            scope = modelDownloadScope,
-        )
     }
 
     /**

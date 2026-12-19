@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -56,8 +55,6 @@ import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.model.ProviderKind
 import com.bilimind.core.common.repo.DarkMode
-import com.bilimind.core.common.repo.LocalAsrModelInfo
-import com.bilimind.core.common.repo.LocalAsrModelState
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.repo.UserPreferences
 import com.bilimind.core.common.repo.WorkBuddyAccount
@@ -98,7 +95,6 @@ fun SettingsRoute(
     val cookieNotice by viewModel.cookieNotice.collectAsStateWithLifecycle()
     val cookieSavedTick by viewModel.cookieSavedTick.collectAsStateWithLifecycle()
     val workBuddy by viewModel.workBuddy.collectAsStateWithLifecycle()
-    val localAsrModel by viewModel.localAsrModel.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // 授权 URL 是一次性事件：先 consume 清空状态，再交给系统浏览器打开。用 authNonce 做 key，
@@ -146,11 +142,6 @@ fun SettingsRoute(
         onWorkBuddyCancelLogin = viewModel::cancelWorkBuddyLogin,
         onWorkBuddyLogout = viewModel::logoutWorkBuddy,
         onDismissWorkBuddyNotice = viewModel::dismissWorkBuddyNotice,
-        localAsrModel = localAsrModel,
-        localAsrModelInfo = viewModel.localAsrModelInfo,
-        onDownloadLocalAsrModel = viewModel::downloadLocalAsrModel,
-        onCancelLocalAsrModelDownload = viewModel::cancelLocalAsrModelDownload,
-        onDeleteLocalAsrModel = viewModel::deleteLocalAsrModel,
     )
 }
 
@@ -234,11 +225,6 @@ fun SettingsScreen(
     onWorkBuddyCancelLogin: () -> Unit = {},
     onWorkBuddyLogout: () -> Unit = {},
     onDismissWorkBuddyNotice: () -> Unit = {},
-    localAsrModel: LocalAsrModelState = LocalAsrModelState.NotInstalled,
-    localAsrModelInfo: LocalAsrModelInfo? = null,
-    onDownloadLocalAsrModel: () -> Unit = {},
-    onCancelLocalAsrModelDownload: () -> Unit = {},
-    onDeleteLocalAsrModel: () -> Unit = {},
 ) {
     val extra = LocalBiliMindExtra.current
 
@@ -416,17 +402,6 @@ fun SettingsScreen(
                     }
                     HairlineDivider()
                 }
-
-                // 4b. 本地语音模型 ----------------------------------------------
-                // 下载由 AppGraph 里的进程级管理器驱动（不随设置页销毁而取消）；
-                // 这里只展示状态流 + 转发动作。模型文件落在应用私有目录，不上传音频。
-                LocalAsrModelSection(
-                    state = localAsrModel,
-                    info = localAsrModelInfo,
-                    onDownload = onDownloadLocalAsrModel,
-                    onCancel = onCancelLocalAsrModelDownload,
-                    onDelete = onDeleteLocalAsrModel,
-                )
 
                 // 5. AI 模型 ----------------------------------------------------
                 SettingsSection("AI 模型") {
@@ -857,155 +832,6 @@ private fun AsrStatusLine(providerId: String) {
             modifier = Modifier.weight(1f),
         )
     }
-}
-
-/**
- * 本地语音模型（SenseVoice）管理块：版本 / 体积 / 状态 / 下载进度 / 操作按钮。
- *
- * 为什么单独一个分区而不是塞进「ASR」里：这个区块有真实的状态机（未安装 / 下载中 /
- * 失败 / 已安装）和 240 MB 的体积代价，塞进「默认转写引擎」的选择行里会让「选引擎」
- * 和「装模型」两件事混在一起。用户先看到引擎选择，再看本地模型是否就绪。
- *
- * 状态全部来自本地模型管理器的 StateFlow，本块不持有下载协程——离开设置页
- * 下载继续，回到设置页从状态流恢复进度。
- */
-@Composable
-private fun LocalAsrModelSection(
-    state: LocalAsrModelState,
-    info: LocalAsrModelInfo?,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val extra = LocalBiliMindExtra.current
-    SettingsSection("本地语音模型") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Space.md),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "SenseVoice 本地语音识别",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = extra.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                when (state) {
-                    is LocalAsrModelState.Installed -> StatusPill("已安装", PillTone.SUCCESS)
-                    is LocalAsrModelState.Downloading -> StatusPill("下载中", PillTone.ACCENT)
-                    is LocalAsrModelState.Failed -> StatusPill("下载失败", PillTone.DANGER)
-                    LocalAsrModelState.NotInstalled -> StatusPill("未安装", PillTone.NEUTRAL)
-                }
-            }
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                text = if (info == null) {
-                    "当前版本未接入本地模型管理，无法下载或删除模型。"
-                } else {
-                    "版本 " + info.label + "，约 " + formatModelSize(info.totalBytes) +
-                        "。模型从 HuggingFace 镜像下载，仅存应用私有目录；本地识别不上传音频。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
-            )
-            if (info != null) {
-                when (state) {
-                    LocalAsrModelState.NotInstalled -> {
-                        Spacer(Modifier.height(Space.sm))
-                        TextButton(
-                            onClick = onDownload,
-                            contentPadding = PaddingValues(horizontal = Space.sm),
-                        ) {
-                            Text("下载模型")
-                        }
-                    }
-                    is LocalAsrModelState.Downloading -> {
-                        Spacer(Modifier.height(Space.sm))
-                        LinearProgressIndicator(
-                            progress = { state.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(Radius.pill)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = extra.hairline,
-                        )
-                        Spacer(Modifier.height(Space.xs))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = (state.currentFileName ?: "模型") + " · " +
-                                    formatModelSize(state.downloadedBytes) + " / " +
-                                    formatModelSize(state.totalBytes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extra.textTertiary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = onCancel,
-                                contentPadding = PaddingValues(horizontal = Space.sm),
-                            ) {
-                                Text("取消下载")
-                            }
-                        }
-                    }
-                    is LocalAsrModelState.Failed -> {
-                        Spacer(Modifier.height(Space.sm))
-                        ErrorCallout(
-                            error = AppError(code = ErrorCode.UNKNOWN, message = state.message),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (state.retryable) {
-                                    "已下载的部分会保留，重试时自动续传。"
-                                } else {
-                                    "请检查网络或镜像地址后重新下载。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extra.textTertiary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = onDownload,
-                                contentPadding = PaddingValues(horizontal = Space.sm),
-                            ) {
-                                Text(if (state.retryable) "重试下载" else "重新下载")
-                            }
-                        }
-                    }
-                    is LocalAsrModelState.Installed -> {
-                        Spacer(Modifier.height(Space.sm))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "已占用 " + formatModelSize(state.totalBytes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extra.textTertiary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = onDelete,
-                                contentPadding = PaddingValues(horizontal = Space.sm),
-                            ) {
-                                Text("删除模型")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        HairlineDivider()
-    }
-}
-
-/** 模型体积展示：239,549,735 字节 → "228.5 MiB"（与任务说明里的体积口径一致）。 */
-private fun formatModelSize(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    if (bytes >= MIB) {
-        val tenths = (bytes * 10.0 / MIB).roundToInt()
-        return (tenths / 10).toString() + "." + (tenths % 10) + " MiB"
-    }
-    return ((bytes + KIB - 1) / KIB).toString() + " KiB"
 }
 
 /**

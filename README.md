@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.0 debug，截至 `430b2ad`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型、首页磁铁动画未实现、全套链路未在真机验证，详见 [已知缺口](#12-已知缺口当前构建截至-430b2ad)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.0 debug，截至 `430b2ad`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-430b2ad)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -52,7 +52,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 
 | 模块 | 功能 | 状态 |
 |---|---|---|
-| `feature:home` | 首页：链接输入、行内粘贴、解析模式二选一（仅转文字 / AI 智能解析）、最近处理列表 | ✅（首页磁铁 96dp 动画 🔴，见 `docs/05` 规划） |
+| `feature:home` | 首页：链接输入、行内粘贴、解析模式二选一（仅转文字 / AI 智能解析）、最近处理列表 | ✅（首页磁铁动画经用户澄清「磁铁就是磁贴」不实施，见 `docs/05` 规划） |
 | Quick Settings 磁贴（`:app`） | 下拉磁贴读取剪贴板：`ValidLink` 直接跳转解析、`Suspicious` 预填输入框、`NoLink` 提示；`TileTapController` 处理等待窗口焦点与预填 nonce | ✅ |
 | 系统分享入口（`:app`） | 接收 `SEND text/plain`，带入链接 | ✅ |
 | `feature:parse` | 链接校验、解析后的视频详情、分 P 选择、解析模式提示 | ✅ |
@@ -418,14 +418,14 @@ BiliMind/
 |---|---|---|
 | SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（若 `autoFallbackToAsr` 开启则回退 DeepSeek 云端）；无模型下载/导入 UI | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
 | 下载页不能新建任务；跨进程续传缺直链 | 下载任务由转写流程创建；进程重启后任务被重置为暂停，点「继续」会如实提示重新添加（`DownloadRepository` 不保存 url/headers/spec） | `feature/download`、`data/download/DownloadEngine.kt`（`specCache`） |
-| 首页磁铁动画未实现 | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现 | `feature/home` |
+| 首页磁铁动画（已澄清为磁贴，不实施） | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现；用户已确认「磁铁就是磁贴」，设计稿中的磁铁动画不再实施 | `feature/home` |
 | 本地 ASR 许可证未核实 | SenseVoice 权重许可原文未取到，发版前必须核对 | `docs/06-许可证清单.md` |
 | 全链路未在真机验证 | Android 系统 API、真实网络/风控、真实媒体样本、真实模型只能「编译 + JVM 单测通过」，不等于功能已验证 | `docs/07-测试报告.md` §2 |
 | WorkBuddy 非官方协议 | 已可 OAuth 登录，但属非官方客户端协议，有账号风控 / 合规风险，接口可能变更 | `docs/04-workbuddy-protocol.md` |
 
 ### 12.2 文档与代码不一致提示
 
-- `docs/01` 中「首页磁铁 96dp 动画」仍属于方案/规划描述；其余能力（BM25 检索、连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
+- `docs/01` 中「首页磁铁 96dp 动画」仍属于方案/规划描述（用户已澄清「磁铁就是磁贴」，不再实施）；其余能力（BM25 检索、连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
 - BM25 检索是「候选池上的 BM25」：候选池通过 `TranscriptRepository.searchSegments` 的 `LIKE` 召回，未命中的片段进不了候选池；IDF/avgdl 在候选池上统计，分数只在单次查询内可比（见 `data/rag/Bm25RagRetriever.kt` KDoc）。若后续要真正的全库 BM25，需给 `TranscriptRepository` 补 `getAllSegments(bvid)`。
 - 需求文档「第十九章 A–F 验收清单」未保存在仓库，无法逐字对照；测试报告按能力域给出近似覆盖矩阵。
 - 模块总数实际为 **21 个**（见 `android/settings.gradle.kts`），不是规划口径中的约 24 个。
