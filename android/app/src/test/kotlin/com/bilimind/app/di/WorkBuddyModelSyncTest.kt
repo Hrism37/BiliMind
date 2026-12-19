@@ -124,7 +124,7 @@ class WorkBuddyModelSyncTest {
             models = listOf(wb),
             existing = listOf(stored),
         )
-        assertEquals(0, plan.toSave.size, "hasKey 差异不应触发重写")
+        assertEquals("hasKey 差异不应触发重写", 0, plan.toSave.size)
         assertEquals(0, plan.added)
         assertEquals(0, plan.updated)
         assertEquals(1, plan.unchanged)
