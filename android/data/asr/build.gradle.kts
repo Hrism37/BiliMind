@@ -49,4 +49,5 @@ dependencies {
 
     // 详见 docs/asr-feasibility.md：ASR 的 WAV/限流/时间戳映射都是纯函数，不需要 Robolectric 或真机。
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

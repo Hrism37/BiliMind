@@ -8,6 +8,9 @@ import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.repo.AiModelRepository
 import com.bilimind.core.common.repo.DarkMode
+import com.bilimind.core.common.repo.LocalAsrModelInfo
+import com.bilimind.core.common.repo.LocalAsrModelManager
+import com.bilimind.core.common.repo.LocalAsrModelState
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.repo.PreferencesStore
 import com.bilimind.core.common.repo.SecretKeys
@@ -56,6 +59,7 @@ class SettingsViewModel(
     private val aiModelRepository: AiModelRepository? = null,
     private val secretStore: SecretStore? = null,
     private val workBuddyAccountGateway: WorkBuddyAccountGateway? = null,
+    private val localAsrModelManager: LocalAsrModelManager? = null,
 ) : ViewModel() {
 
     private val _preferences = MutableStateFlow(UserPreferences())
@@ -141,11 +145,25 @@ class SettingsViewModel(
     /** 一次性授权事件的递增序号；只在主线程（viewModelScope 默认 Main）读写。 */
     private var workBuddyAuthNonce = 0
 
+    /**
+     * 本地语音模型（SenseVoice）的安装状态投影。
+     *
+     * 管理器生命周期在组合根（进程级单例），这里只订阅它的 StateFlow：离开设置页再回来，
+     * 看到的是仍在进行的下载进度，而不是从零开始。未注入时保持 NotInstalled，
+     * 界面靠 [localAsrModelInfo] 为 null 判断「未接入」并不显示操作按钮。
+     */
+    private val _localAsrModel = MutableStateFlow<LocalAsrModelState>(LocalAsrModelState.NotInstalled)
+    val localAsrModel: StateFlow<LocalAsrModelState> = _localAsrModel.asStateFlow()
+
+    /** 本地模型版本/体积信息；未注入管理器时为 null。 */
+    val localAsrModelInfo: LocalAsrModelInfo? = localAsrModelManager?.info
+
     init {
         observePreferences()
         observeProviders()
         observeCookieState()
         refreshWorkBuddyAccount()
+        observeLocalAsrModel()
     }
 
     /**
@@ -196,6 +214,36 @@ class SettingsViewModel(
                     _providers.value = list
                 }
         }
+    }
+
+    /**
+     * 订阅本地语音模型状态并立即刷新一次。
+     *
+     * 先 `refresh()` 再 collect：模型文件也可能被系统清理或用户在其他页面删除，
+     * 进入设置页时以磁盘现状为准；管理器内部保证下载中 refresh 不会丢进度。
+     */
+    private fun observeLocalAsrModel() {
+        val manager = localAsrModelManager ?: return
+        manager.refresh()
+        viewModelScope.launch {
+            manager.state.collect { _localAsrModel.value = it }
+        }
+    }
+
+    /** 开始或续传本地模型下载；未注入管理器时忽略（界面不显示对应按钮）。 */
+    fun downloadLocalAsrModel() {
+        localAsrModelManager?.download()
+    }
+
+    /** 取消进行中的本地模型下载；已写入的 `.part` 保留，再次下载自动续传。 */
+    fun cancelLocalAsrModelDownload() {
+        localAsrModelManager?.cancel()
+    }
+
+    /** 删除已安装的本地模型文件与临时文件，释放约 228.5 MiB 空间。 */
+    fun deleteLocalAsrModel() {
+        val manager = localAsrModelManager ?: return
+        viewModelScope.launch { manager.delete() }
     }
 
     /**
@@ -732,6 +780,7 @@ class SettingsViewModelFactory(
     private val aiModelRepository: AiModelRepository? = null,
     private val secretStore: SecretStore? = null,
     private val workBuddyAccountGateway: WorkBuddyAccountGateway? = null,
+    private val localAsrModelManager: LocalAsrModelManager? = null,
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -744,6 +793,7 @@ class SettingsViewModelFactory(
             aiModelRepository = aiModelRepository,
             secretStore = secretStore,
             workBuddyAccountGateway = workBuddyAccountGateway,
+            localAsrModelManager = localAsrModelManager,
         ) as T
     }
 }

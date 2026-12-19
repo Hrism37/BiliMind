@@ -308,6 +308,7 @@ fun BiliMindRoot(
                         graph.aiModelRepository,
                         graph.secretStore,
                         graph.workBuddyAccountGateway,
+                        graph.senseVoiceModelManager,
                     ),
                 )
                 SettingsRoute(
