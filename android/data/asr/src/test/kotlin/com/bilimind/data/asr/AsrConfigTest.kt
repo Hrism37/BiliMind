@@ -8,27 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * AsrConfig 的纯函数与边界：低内存降级、云端双限制、本地 30 秒上限、采样率白名单。
+ * AsrConfig 的纯函数与边界：云端双限制、WAV 体积估算、采样率白名单。
  *
- * 这些是「发请求/加载模型之前」就能判定的硬约束，错误越早给出越省流量、越省内存。
+ * 这些是「发请求之前」就能判定的硬约束，错误越早给出越省流量。
  */
 class AsrConfigTest {
-
-    // ---------- shouldDisableLocalAsr ----------
-
-    @Test
-    fun `普通设备不降级本地 ASR`() {
-        assertEquals(false, shouldDisableLocalAsr(isLowRam = false, memoryClassMb = 512))
-        // 恰好等于 256 MB 是允许的下界（规则是 < 256 才禁用）。
-        assertEquals(false, shouldDisableLocalAsr(isLowRam = false, memoryClassMb = 256))
-    }
-
-    @Test
-    fun `低内存设备禁用本地 ASR`() {
-        assertEquals(true, shouldDisableLocalAsr(isLowRam = true, memoryClassMb = 512))
-        assertEquals(true, shouldDisableLocalAsr(isLowRam = false, memoryClassMb = 255))
-        assertEquals(true, shouldDisableLocalAsr(isLowRam = false, memoryClassMb = 0))
-    }
 
     // ---------- checkCloudLimits ----------
 
@@ -84,39 +68,7 @@ class AsrConfigTest {
         assertTrue(maxMs > AsrConfig.CLOUD_MAX_DURATION_MS)
     }
 
-    // ---------- effectiveEngine 低内存降级 ----------
-
-    @Test
-    fun `设备低内存时本地引擎自动降级为云端`() {
-        val lowRam = AsrConfig(engine = AsrEngine.LOCAL_SENSE_VOICE, isLowRamDevice = true, memoryClassMb = 512)
-        assertEquals(AsrEngine.CLOUD_DEEPSEEK, lowRam.effectiveEngine)
-
-        val lowMemoryClass = AsrConfig(engine = AsrEngine.LOCAL_SENSE_VOICE, isLowRamDevice = false, memoryClassMb = 255)
-        assertEquals(AsrEngine.CLOUD_DEEPSEEK, lowMemoryClass.effectiveEngine)
-    }
-
-    @Test
-    fun `设备内存足够时保留本地引擎`() {
-        val config = AsrConfig(engine = AsrEngine.LOCAL_SENSE_VOICE, isLowRamDevice = false, memoryClassMb = 256)
-        assertEquals(AsrEngine.LOCAL_SENSE_VOICE, config.effectiveEngine)
-    }
-
-    @Test
-    fun `用户显式选择云端时低内存不影响引擎`() {
-        val config = AsrConfig(engine = AsrEngine.CLOUD_DEEPSEEK, isLowRamDevice = true, memoryClassMb = 128)
-        assertEquals(AsrEngine.CLOUD_DEEPSEEK, config.effectiveEngine)
-    }
-
-    // ---------- 本地 30 秒上限与采样率白名单 ----------
-
-    @Test
-    fun `本地分块恰好 30 秒放行 超 1 毫秒拒绝`() {
-        assertNull(validateLocalChunkDuration(AsrConfig.LOCAL_MAX_DURATION_MS))
-        val error = validateLocalChunkDuration(AsrConfig.LOCAL_MAX_DURATION_MS + 1L)
-        assertNotNull(error)
-        assertTrue(error?.message.orEmpty().contains("30 秒"))
-        assertEquals(false, error?.retryable)
-    }
+    // ---------- 采样率白名单 ----------
 
     @Test
     fun `云端采样率白名单拒绝 11025 Hz 接受 16k 和 48k`() {

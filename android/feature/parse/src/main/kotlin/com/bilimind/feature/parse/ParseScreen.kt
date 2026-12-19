@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -528,6 +529,7 @@ private fun ParseModeOption(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = modifier
             .clip(VariableCornerShape(Radius.md))
@@ -537,7 +539,8 @@ private fun ParseModeOption(
                 // 点已选中的项不重复回调，避免上层无意义地写一次偏好存储。
                 onClick = { if (!selected) onSelect(option) },
             )
-            .padding(vertical = Space.xs),
+            .heightIn(min = adaptive.touchTarget)
+            .padding(vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Row(
@@ -575,9 +578,11 @@ private fun PartRow(
     onToggle: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = adaptive.touchTarget)
             // 整行可点：分 P 标题较长时，只让 48dp 的复选框可点很容易点空。
             .toggleable(
                 value = checked,

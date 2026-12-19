@@ -3,8 +3,11 @@ package com.bilimind.app.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +27,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,10 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -261,29 +267,80 @@ fun BiliMindRoot(
 
     val clipboardRaw = clipboardDialogRaw
     if (tileDialogEvent == null && clipboardRaw != null) {
-        AlertDialog(
-            onDismissRequest = { clipboardDialogRaw = null },
-            shape = VariableCornerShape(Radius.lg),
-            title = { Text("发现剪贴板链接") },
-            text = {
-                Text(clipboardRaw.take(160))
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    clipboardDialogRaw = null
-                    navController.navigate(Routes.parse(clipboardRaw, ParseMode.AI))
-                }) { Text("解析") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        clipboardDialogRaw = null
-                        navController.navigate(Routes.parse(clipboardRaw, ParseMode.TEXT_ONLY))
-                    }) { Text("仅转文字") }
-                    TextButton(onClick = { clipboardDialogRaw = null }) { Text("否") }
+        // 为什么不用 AlertDialog：Material3 的 AlertDialog 只支持「取消在左、确认在右」的按钮槽位，
+        // 无法在按钮行下方再放一行低权重的「仅转文本」。这里用 Dialog + Surface 自绘：
+        // 主操作横排（左「否」右「是」），「仅转文本」作为按钮下方的小字入口。
+        val dialogExtra = LocalBiliMindExtra.current
+        Dialog(onDismissRequest = { clipboardDialogRaw = null }) {
+            Surface(
+                shape = VariableCornerShape(Radius.lg),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                ) {
+                    Text(
+                        text = "发现剪贴板链接",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = dialogExtra.textPrimary,
+                    )
+                    Text(
+                        text = clipboardRaw.take(160),
+                        modifier = Modifier.padding(top = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = dialogExtra.textSecondary,
+                    )
+                    // 主操作：左「否」右「是」，与常见的「取消在左、确认在右」一致。
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { clipboardDialogRaw = null }) {
+                            Text(
+                                text = "否",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = dialogExtra.textSecondary,
+                            )
+                        }
+                        TextButton(onClick = {
+                            clipboardDialogRaw = null
+                            navController.navigate(Routes.parse(clipboardRaw, ParseMode.AI))
+                        }) {
+                            Text(
+                                text = "是",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    // 仅转文本：按钮下方居中的小字入口（低权重，避免与「是」抢主操作）。
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                clipboardDialogRaw = null
+                                navController.navigate(Routes.parse(clipboardRaw, ParseMode.TEXT_ONLY))
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "仅转文本",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = dialogExtra.textTertiary,
+                            )
+                        }
+                    }
                 }
-            },
-        )
+            }
+        }
     }
 
     val clipboard = remember(context) {
@@ -610,11 +667,20 @@ fun BiliMindRoot(
                         transcriptRepository = graph.transcriptRepository,
                     ),
                 )
+                // 总结页内「继续对话」需要与对话页相同的 ChatViewModel（同一 bvid 的会话复用），
+                // 在当前 NavBackStackEntry 作用域内创建，随页面销毁；聊天面板默认收起、不主动加载历史。
+                val chatVm: ChatViewModel = viewModel(
+                    factory = ChatViewModelFactory(
+                        chatEngine = graph.videoChatEngine,
+                        chatRepository = graph.chatRepository,
+                        chatProvider = { graph.chatProviderConfig() },
+                        videoRepository = graph.videoRepository,
+                    ),
+                )
                 val summaryScope = rememberCoroutineScope()
                 SummaryRoute(
                     viewModel = vm,
                     onBack = { navController.popBackStack() },
-                    onOpenChat = { navController.navigate(Routes.chat(bvid, partId)) },
                     onGoPrepare = {
                         summaryScope.launch {
                             val cid = if (partId > 0L) {
@@ -631,6 +697,7 @@ fun BiliMindRoot(
                     },
                     bvid = bvid,
                     partId = partId,
+                    chatViewModel = chatVm,
                 )
             }
 

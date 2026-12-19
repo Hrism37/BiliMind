@@ -19,9 +19,11 @@ data class UserPreferences(
     val downloadConcurrency: Int = 4,
     val downloadChunkSizeBytes: Long = 2L * 1024 * 1024,
     val wifiOnlyDownload: Boolean = true,
-    val defaultAsrProviderId: String = "sensevoice_local",
+    /** 语音识别 provider id。本地引擎已移除，唯一可用值为 `"deepseek"`；保留字段以兼容旧 DataStore 写入。 */
+    val defaultAsrProviderId: String = "deepseek",
     val defaultSummaryProviderId: String = "",
     val defaultChatProviderId: String = "",
+    /** 旧版本「本地 ASR 失败时自动回退云端」开关。本地引擎移除后恒无效果，仅保留字段兼容旧存储。 */
     val autoFallbackToAsr: Boolean = true,
     val keepTempFiles: Boolean = false,
     val tabletDualPane: Boolean = true,

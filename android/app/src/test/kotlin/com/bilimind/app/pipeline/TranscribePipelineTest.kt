@@ -91,15 +91,15 @@ class TranscribePipelineTest {
         val transcript = successOutcome(events).transcript
         assertEquals("BV1test", transcript.videoId)
         assertEquals(7L, transcript.partId)
-        assertEquals(TranscriptSource.LOCAL_ASR, transcript.source)
+        assertEquals(TranscriptSource.CLOUD_ASR, transcript.source)
         assertEquals("zh", transcript.language)
         assertTrue(transcript.createdAt >= before && transcript.createdAt <= System.currentTimeMillis())
         assertEquals(4, transcript.segments.size)
 
         val s0 = transcript.segments[0]
         assertSegment(s0, 0, "第一句", 0L, 2_000L, TimestampType.SENTENCE_LEVEL)
-        assertEquals("sensevoice_local", s0.provider)
-        assertEquals("sensevoice-small", s0.model)
+        assertEquals("deepseek", s0.provider)
+        assertEquals("deepseek-asr", s0.model)
         assertSegment(transcript.segments[1], 1, "第二句", 2_000L, 5_000L, TimestampType.SENTENCE_LEVEL)
         assertSegment(transcript.segments[2], 2, "第三句", 60_100L, 61_500L, TimestampType.SENTENCE_LEVEL)
         assertSegment(transcript.segments[3], 3, "第四句", 62_000L, 63_500L, TimestampType.SENTENCE_LEVEL)
@@ -246,7 +246,7 @@ class TranscribePipelineTest {
         val repository = FakeTranscriptRepository()
         val events = collectEvents(
             pipelineWith(FakeAudioExtractor(splitResult = AppResult.Success(chunks)), repository) { overlapTestProvider() },
-            transcribeRequest("sensevoice_local", overlapMs = 2_000L),
+            transcribeRequest("deepseek", overlapMs = 2_000L),
         )
 
         val transcript = successOutcome(events).transcript
@@ -270,7 +270,7 @@ class TranscribePipelineTest {
         val repository = FakeTranscriptRepository()
         val events = collectEvents(
             pipelineWith(FakeAudioExtractor(splitResult = AppResult.Success(chunks)), repository) { overlapTestProvider() },
-            transcribeRequest("sensevoice_local", overlapMs = 0L),
+            transcribeRequest("deepseek", overlapMs = 0L),
         )
 
         val transcript = successOutcome(events).transcript
@@ -532,7 +532,7 @@ class TranscribePipelineTest {
 
     @Test
     fun `provider工厂返回的id与请求不一致时Failed且不开始提取`() {
-        val provider = FakeDetailedAsrProvider(id = TranscribePipeline.PROVIDER_ID_SENSEVOICE_LOCAL) { _ ->
+        val provider = FakeDetailedAsrProvider(id = TranscribePipeline.PROVIDER_ID_DEEPSEEK) { _ ->
             AppResult.Success(AsrTranscription("不应出现", TimestampType.UNKNOWN, emptyList()))
         }
         val extractor = FakeAudioExtractor(splitResult = AppResult.Success(listOf(chunk("seg_000", 0L, 30_000L, 0))))
@@ -560,7 +560,7 @@ class TranscribePipelineTest {
 
         val events = collectEvents(
             pipelineWith(extractor, repository) { _ -> throw IllegalStateException("密钥读取失败") },
-            transcribeRequest("sensevoice_local"),
+            transcribeRequest("deepseek"),
         )
 
         val failed = failureOf(events)
@@ -682,7 +682,7 @@ class TranscribePipelineTest {
         assertEquals(2, transcript.segments.size)
         assertSegment(transcript.segments[0], 0, "全文一", 0L, 20_000L, TimestampType.CHUNK_LEVEL)
         assertSegment(transcript.segments[1], 1, "全文二", null, null, TimestampType.UNKNOWN)
-        assertEquals(TranscriptSource.LOCAL_ASR, transcript.source)
+        assertEquals(TranscriptSource.CLOUD_ASR, transcript.source)
     }
 
     @Test
@@ -750,7 +750,7 @@ class TranscribePipelineTest {
     }
 
     private class FakeDetailedAsrProvider(
-        override val id: String = TranscribePipeline.PROVIDER_ID_SENSEVOICE_LOCAL,
+        override val id: String = TranscribePipeline.PROVIDER_ID_DEEPSEEK,
         private val handler: suspend (AudioChunk) -> AppResult<AsrTranscription>,
     ) : DetailedAsrProvider {
         override val displayName: String get() = "Fake Detailed ASR"

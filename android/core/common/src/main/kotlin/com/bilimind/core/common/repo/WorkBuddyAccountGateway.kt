@@ -1,5 +1,7 @@
 package com.bilimind.core.common.repo
 
+import com.bilimind.core.common.error.AppError
+import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.result.AppResult
 
 /**
@@ -54,6 +56,20 @@ sealed interface WorkBuddyLoginPollResult {
 }
 
 /**
+ * 一次 WorkBuddy 模型目录同步的结果（只含计数，不含 token / 模型原文）。
+ *
+ * [total] 是本次目录可用模型总数；[added] 是新建的配置数；[updated] 是因目录变化
+ * （名称、上下文长度、上限等）而更新的已有配置数；[unchanged] 是已有且无需改写的配置数。
+ * 用户手工新增、目录里没有的配置不会被删除，也不计入任何一项。
+ */
+data class WorkBuddyModelSyncResult(
+    val total: Int = 0,
+    val added: Int = 0,
+    val updated: Int = 0,
+    val unchanged: Int = 0,
+)
+
+/**
  * WorkBuddy 账号能力的跨模块接口：OAuth 授权码登录、轮询、读取与退出。
  *
  * 实现只能放在 `:app` 的组合根（见 `WorkBuddyAccountGatewayAdapter`）：它持有真正的
@@ -81,4 +97,21 @@ interface WorkBuddyAccountGateway {
 
     /** 退出登录并删除本机保存的 WorkBuddy 凭据。 */
     suspend fun logout(): AppResult<Unit>
+
+    /**
+     * 用当前 WorkBuddy 登录态拉取模型目录，并把模型合并进模型仓库。
+     *
+     * 约定：
+     * - 未登录 / 登录态无法续期时返回 Failure，界面据此提示重新授权；
+     * - 仅新增或更新目录里出现的 WorkBuddy 模型，**不删除**用户手工配置与目录外配置；
+     * - 已存在的配置保留用户的默认标记、温度、输出上限、超时、Base URL 等手工字段；
+     * - 默认实现返回「未接入」，方便只实现账号能力的旧适配器继续编译。
+     */
+    suspend fun syncModels(): AppResult<WorkBuddyModelSyncResult> = AppResult.Failure(
+        AppError(
+            code = ErrorCode.PROVIDER_UNSUPPORTED,
+            message = "当前版本未接入 WorkBuddy 模型同步",
+            retryable = false,
+        ),
+    )
 }

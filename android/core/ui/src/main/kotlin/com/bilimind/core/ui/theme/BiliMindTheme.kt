@@ -13,8 +13,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -112,11 +115,11 @@ private val AmoledDarkScheme = DarkScheme.copy(
 
 /** 变曲率圆角体系映射到 Material3 Shapes，替代普通圆弧圆角。 */
 private val BiliMindShapes: Shapes = BiliMindShapesFactory.create(
+    VariableCornerShape(6.dp),
+    VariableCornerShape(8.dp),
     VariableCornerShape(10.dp),
     VariableCornerShape(14.dp),
     VariableCornerShape(18.dp),
-    VariableCornerShape(24.dp),
-    VariableCornerShape(30.dp),
 )
 
 /**
@@ -151,13 +154,17 @@ object Space {
     val huge = 48.dp
 }
 
-/** 圆角体系：偏饱满的变曲率圆角，统一走 [VariableCornerShape] 或 Material3 Shapes。 */
+/**
+ * 圆角体系：偏好「更方」的 Apple 式克制圆角（变曲率，但不做胶囊）。
+ * 按钮/标签/卡片统一走 [VariableCornerShape] 或 Material3 Shapes。
+ * pill 仅为兼容旧调用保留名称，实际值同样收小，不再画成 999dp 胶囊。
+ */
 object Radius {
-    val sm = 10.dp
-    val md = 16.dp
-    val lg = 22.dp
-    val xl = 28.dp
-    val pill = 999.dp
+    val sm = 6.dp
+    val md = 10.dp
+    val lg = 14.dp
+    val xl = 18.dp
+    val pill = 8.dp
 }
 
 @Composable
@@ -203,14 +210,31 @@ fun BiliMindTheme(
         }
     }
 
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val configuration = LocalConfiguration.current
+    val screenWidth = configuration.screenWidthDp
+    val smallestWidth = configuration.smallestScreenWidthDp
+    val tabletLike = smallestWidth >= 600
+    val widthClass = when {
+        // 手机横屏仍是手机：不因为 screenWidthDp 变大就放大整套字号。
+        !tabletLike && screenWidth < 1200 -> WindowWidthClass.COMPACT
+        screenWidth >= 1200 -> WindowWidthClass.LARGE
+        screenWidth >= Layout.expandedBreakpointDp -> WindowWidthClass.EXPANDED
+        screenWidth >= 600 -> WindowWidthClass.MEDIUM
+        else -> WindowWidthClass.COMPACT
+    }
     val adaptive = AdaptiveSizes(
-        isTablet = configuration.screenWidthDp >= Layout.tabletBreakpointDp ||
-            configuration.smallestScreenWidthDp >= Layout.tabletBreakpointDp,
+        widthClass = widthClass,
+    )
+    val density = LocalDensity.current
+    // 大屏按窗口档位放大字号；保留系统字号设置（无障碍放大）作为乘数。
+    val scaledDensity = Density(
+        density = density.density,
+        fontScale = density.fontScale * adaptive.fontScale,
     )
     CompositionLocalProvider(
         LocalBiliMindExtra provides extra,
         LocalAdaptiveSizes provides adaptive,
+        LocalDensity provides scaledDensity,
     ) {
         MaterialTheme(
             colorScheme = scheme,

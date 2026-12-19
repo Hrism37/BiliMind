@@ -18,6 +18,7 @@ import com.bilimind.core.common.repo.WorkBuddyAccount
 import com.bilimind.core.common.repo.WorkBuddyAccountGateway
 import com.bilimind.core.common.repo.WorkBuddyLoginPollResult
 import com.bilimind.core.common.repo.WorkBuddyLoginPrompt
+import com.bilimind.core.common.repo.WorkBuddyModelSyncResult
 import com.bilimind.core.common.result.AppResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -144,6 +145,14 @@ class SettingsViewModel(
      */
     private var workBuddyLoginJob: Job? = null
 
+    /**
+     * WorkBuddy 模型目录同步协程。
+     *
+     * 与授权轮询分开持有：同步不是授权流程的一部分，退出登录或离开页面时要能单独取消，
+     * 取消后不再把结果写回状态。
+     */
+    private var workBuddyModelSyncJob: Job? = null
+
     /** 一次性授权事件的递增序号；只在主线程（viewModelScope 默认 Main）读写。 */
     private var workBuddyAuthNonce = 0
 
@@ -164,6 +173,8 @@ class SettingsViewModel(
     override fun onCleared() {
         workBuddyLoginJob?.cancel()
         workBuddyLoginJob = null
+        workBuddyModelSyncJob?.cancel()
+        workBuddyModelSyncJob = null
         super.onCleared()
     }
 
@@ -265,14 +276,6 @@ class SettingsViewModel(
     }
 
     fun setWifiOnly(enabled: Boolean) = write { current -> current.copy(wifiOnlyDownload = enabled) }
-
-    fun setDefaultAsrProvider(id: String) = write { current ->
-        current.copy(defaultAsrProviderId = id)
-    }
-
-    fun setAutoFallback(enabled: Boolean) = write { current ->
-        current.copy(autoFallbackToAsr = enabled)
-    }
 
     fun setKeepTempFiles(enabled: Boolean) = write { current -> current.copy(keepTempFiles = enabled) }
 
@@ -414,8 +417,13 @@ class SettingsViewModel(
         _workBuddy.update { it.copy(loading = true, accountError = null) }
         viewModelScope.launch {
             when (val result = runWorkBuddyCall { gateway.loadAccount() }) {
-                is AppResult.Success -> _workBuddy.update {
-                    it.copy(loading = false, account = result.data, accountError = null)
+                is AppResult.Success -> {
+                    _workBuddy.update {
+                        it.copy(loading = false, account = result.data, accountError = null)
+                    }
+                    // 已登录时顺带刷新一次模型目录：重启后模型配置仍在，但目录可能已更新；
+                    // 同步失败只展示错误，不会清掉已有模型配置。
+                    if (result.data.loggedIn) startWorkBuddyModelSync(gateway)
                 }
                 is AppResult.Failure -> _workBuddy.update {
                     // 读取失败不改 account：保留上一次已知状态，只把失败原因挂出来。
@@ -548,6 +556,8 @@ class SettingsViewModel(
                 )
             }
         }
+        // 登录成功（或重新登录成功）后立刻拉取模型目录，让模型页/默认模型选项可用。
+        startWorkBuddyModelSync(gateway)
     }
 
     /** 轮询失败/超时收尾：清掉待打开 URL，让界面回到可再次发起的状态。 */
@@ -598,7 +608,58 @@ class SettingsViewModel(
 
     /** 用户关掉 WorkBuddy 分区的回执/错误条。 */
     fun dismissWorkBuddyNotice() {
-        _workBuddy.update { it.copy(notice = null, accountError = null) }
+        _workBuddy.update {
+            it.copy(
+                notice = null,
+                accountError = null,
+                modelSyncError = null,
+                modelSyncNotice = null,
+            )
+        }
+    }
+
+    /**
+     * 手动刷新 WorkBuddy 模型目录。
+     *
+     * 已登录时可直接调用；未登录也会走到适配器并给出「先完成授权」的失败文案，
+     * 比在 UI 层静默忽略更容易排查。
+     */
+    fun refreshWorkBuddyModels() {
+        val gateway = workBuddyAccountGateway ?: return
+        startWorkBuddyModelSync(gateway)
+    }
+
+    /**
+     * 启动一次模型同步（同一时刻只跑一份）。
+     *
+     * 目录抓取与合并都可能在后台持续几秒；用独立协程是为了不阻塞账号读取/授权收尾，
+     * 结果通过 [WorkBuddyUiState.modelSyncing] / [WorkBuddyUiState.modelSyncError] /
+     * [WorkBuddyUiState.modelSyncNotice] 回传。
+     */
+    private fun startWorkBuddyModelSync(gateway: WorkBuddyAccountGateway) {
+        if (_workBuddy.value.modelSyncing) return
+        _workBuddy.update {
+            it.copy(modelSyncing = true, modelSyncError = null, modelSyncNotice = null)
+        }
+        workBuddyModelSyncJob = viewModelScope.launch {
+            when (val result = runWorkBuddyCall { gateway.syncModels() }) {
+                is AppResult.Success -> _workBuddy.update {
+                    it.copy(
+                        modelSyncing = false,
+                        modelSyncError = null,
+                        modelSyncNotice = describeWorkBuddyModelSync(result.data),
+                    )
+                }
+                is AppResult.Failure -> _workBuddy.update {
+                    it.copy(
+                        modelSyncing = false,
+                        modelSyncNotice = null,
+                        modelSyncError = "同步 WorkBuddy 模型失败：" +
+                            result.error.userMessage("请稍后重试"),
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -611,6 +672,8 @@ class SettingsViewModel(
         val gateway = workBuddyAccountGateway ?: return
         workBuddyLoginJob?.cancel()
         workBuddyLoginJob = null
+        workBuddyModelSyncJob?.cancel()
+        workBuddyModelSyncJob = null
         _workBuddy.update {
             it.copy(
                 loading = true,
@@ -618,6 +681,9 @@ class SettingsViewModel(
                 authUrl = null,
                 notice = null,
                 accountError = null,
+                modelSyncing = false,
+                modelSyncError = null,
+                modelSyncNotice = null,
             )
         }
         viewModelScope.launch {
@@ -800,3 +866,13 @@ private fun normalizeCookieInput(raw: String): String {
  * 错误实现里的 message 可能为空串：给调用方一个可读兜底，避免界面出现「退出 WorkBuddy 失败：」这种半句话。
  */
 private fun AppError.userMessage(fallback: String): String = message.ifBlank { fallback }
+
+/** 模型同步结果的一句话回执：只在真的新增/更新时强调变化，重复刷新保持简短。 */
+private fun describeWorkBuddyModelSync(result: WorkBuddyModelSyncResult): String = when {
+    result.total <= 0 -> "WorkBuddy 账号下没有可用模型。"
+    result.added == 0 && result.updated == 0 ->
+        "WorkBuddy 模型已是最新（共 " + result.total + " 个）。"
+    else ->
+        "已同步 WorkBuddy 模型：共 " + result.total + " 个" +
+            "（新增 " + result.added + "，更新 " + result.updated + "）。"
+}

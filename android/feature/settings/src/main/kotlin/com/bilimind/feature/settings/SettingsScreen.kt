@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,10 +41,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -68,8 +72,8 @@ import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
-import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 import java.time.Instant
@@ -127,8 +131,6 @@ fun SettingsRoute(
         onDownloadConcurrency = viewModel::setDownloadConcurrency,
         onChunkSize = viewModel::setChunkSize,
         onWifiOnly = viewModel::setWifiOnly,
-        onDefaultAsrProvider = viewModel::setDefaultAsrProvider,
-        onAutoFallback = viewModel::setAutoFallback,
         onKeepTempFiles = viewModel::setKeepTempFiles,
         onOpenModels = onOpenModels,
         appVersion = appVersion,
@@ -147,6 +149,7 @@ fun SettingsRoute(
         onWorkBuddyCancelLogin = viewModel::cancelWorkBuddyLogin,
         onWorkBuddyLogout = viewModel::logoutWorkBuddy,
         onDismissWorkBuddyNotice = viewModel::dismissWorkBuddyNotice,
+        onWorkBuddyRefreshModels = viewModel::refreshWorkBuddyModels,
         onClearHistory = viewModel::clearHistory,
         historyNotice = historyNotice,
     )
@@ -184,7 +187,7 @@ private fun openWorkBuddyAuthUrl(context: Context, url: String): Boolean =
  * 所有改动点击即生效、即落盘，没有「保存」按钮：设置项全是幂等的开关与档位，
  * 攒一批再保存只会制造「我改了但还没生效」的疑问。
  *
- * 参数兼容：前十三个参数保持旧签名顺序，新增参数全部带默认值追加在其后，
+ * 参数兼容：既有参数保持旧签名顺序，新增参数全部带默认值追加在其后，
  * 旧的具名/位置调用（到 `modifier` 为止）仍然可编译。
  *
  * - [onOpenModels] 为 null 时「模型管理」行只显示「未接入」文本而不是假按钮；
@@ -211,8 +214,6 @@ fun SettingsScreen(
     onDownloadConcurrency: (Int) -> Unit,
     onChunkSize: (Long) -> Unit,
     onWifiOnly: (Boolean) -> Unit,
-    onDefaultAsrProvider: (String) -> Unit,
-    onAutoFallback: (Boolean) -> Unit,
     onKeepTempFiles: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onOpenModels: (() -> Unit)? = null,
@@ -232,6 +233,7 @@ fun SettingsScreen(
     onWorkBuddyCancelLogin: () -> Unit = {},
     onWorkBuddyLogout: () -> Unit = {},
     onDismissWorkBuddyNotice: () -> Unit = {},
+    onWorkBuddyRefreshModels: () -> Unit = {},
     onClearHistory: () -> Unit = {},
     historyNotice: String? = null,
 ) {
@@ -255,6 +257,234 @@ fun SettingsScreen(
     } else {
         preferences.defaultChatProviderId
     }
+    // WorkBuddy 账号分区展示「当前仓库里同步了多少个 WorkBuddy 模型」，直接由 provider 列表派生，
+    // 不在 ViewModel 里再维护一份可能过期的计数。
+    val workBuddyModelCount = providers.count { it.kind == ProviderKind.WORKBUDDY }
+
+    var selectedSectionName by rememberSaveable {
+        mutableStateOf(SettingsSection.APPEARANCE.name)
+    }
+    val selectedSection = SettingsSection.entries.firstOrNull { it.name == selectedSectionName }
+        ?: SettingsSection.APPEARANCE
+    val expanded = rememberIsExpandedLayout()
+    val adaptive = LocalAdaptiveSizes.current
+
+    val errorBlock: @Composable () -> Unit = {
+        val errorText = error
+        if (errorText != null) {
+            ErrorCallout(
+                error = AppError(code = ErrorCode.UNKNOWN, message = errorText),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    onClick = onDismissError,
+                    contentPadding = PaddingValues(horizontal = Space.sm),
+                ) {
+                    Text(
+                        text = "知道了",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extra.textSecondary,
+                    )
+                }
+            }
+        }
+    }
+
+    // 当前选中的设置分区的具体内容。手机端按顺序渲染全部分区，平板双栏只渲染选中分区。
+    val sectionContent: @Composable (SettingsSection) -> Unit = { section ->
+        when (section) {
+            SettingsSection.APPEARANCE -> {
+                ChoiceSettingRow(title = "暗色模式") {
+                    SelectPillGroup {
+                        DarkMode.entries.forEach { mode ->
+                            SelectPill(
+                                label = darkModeLabel(mode),
+                                isSelected = preferences.darkMode == mode,
+                                onClick = { onDarkMode(mode) },
+                            )
+                        }
+                    }
+                }
+                HairlineDivider()
+                SettingRow(title = "AMOLED 纯黑背景", enabled = amoledEnabled) {
+                    Switch(
+                        checked = preferences.amoledBlack,
+                        onCheckedChange = onAmoled,
+                        enabled = amoledEnabled,
+                    )
+                }
+            }
+            SettingsSection.VIDEO -> {
+                ChoiceSettingRow(title = "默认解析模式") {
+                    SelectPillGroup {
+                        ParseMode.entries.forEach { mode ->
+                            SelectPill(
+                                label = parseModeLabel(mode),
+                                isSelected = preferences.lastParseMode == mode,
+                                onClick = { onLastParseMode(mode) },
+                            )
+                        }
+                    }
+                }
+                HairlineDivider()
+                SettingRow(title = "保留临时文件") {
+                    Switch(
+                        checked = preferences.keepTempFiles,
+                        onCheckedChange = onKeepTempFiles,
+                    )
+                }
+                HairlineDivider()
+                SettingRow(
+                    title = "阅读偏好",
+                    subtitle = "字号 " + formatScale(preferences.readerFontScale) +
+                        "× · 行高 " + formatScale(preferences.readerLineHeightScale) +
+                        "× · 段距 " + preferences.readerParagraphGapDp + " dp",
+                )
+            }
+            SettingsSection.BILI_ACCOUNT -> {
+                CookieSettingRow(
+                    configured = cookieConfigured,
+                    notice = cookieNotice,
+                    savedTick = cookieSavedTick,
+                    onSave = onSaveCookie,
+                    onDelete = onDeleteCookie,
+                    onDismissNotice = onDismissCookieNotice,
+                )
+            }
+            SettingsSection.MODELS -> {
+                SettingRow(
+                    title = "模型管理",
+                    subtitle = if (providers.isEmpty()) "未配置服务商" else "已配置 " + providers.size + " 个服务商",
+                ) {
+                    if (onOpenModels != null) {
+                        TextButton(
+                            onClick = onOpenModels,
+                            contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                        ) {
+                            Text(
+                                text = "管理",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "未接入",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extra.textTertiary,
+                        )
+                    }
+                }
+                HairlineDivider()
+                ChoiceSettingRow(title = "默认总结模型") {
+                    ModelDefaultOptions(
+                        providers = providers,
+                        selectedId = summaryDefaultId,
+                        onSelect = onDefaultSummaryProvider,
+                    )
+                }
+                HairlineDivider()
+                ChoiceSettingRow(title = "默认对话模型") {
+                    ModelDefaultOptions(
+                        providers = providers,
+                        selectedId = chatDefaultId,
+                        onSelect = onDefaultChatProvider,
+                    )
+                }
+            }
+            SettingsSection.WORKBUDDY -> {
+                WorkBuddyAccountSection(
+                    state = workBuddy,
+                    modelCount = workBuddyModelCount,
+                    onStartLogin = onWorkBuddyStartLogin,
+                    onCancelLogin = onWorkBuddyCancelLogin,
+                    onLogout = onWorkBuddyLogout,
+                    onRefreshModels = onWorkBuddyRefreshModels,
+                    onDismissNotice = onDismissWorkBuddyNotice,
+                )
+            }
+            SettingsSection.DOWNLOAD -> {
+                ChoiceSettingRow(title = "下载并发") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.md),
+                    ) {
+                        Slider(
+                            value = preferences.downloadConcurrency.toFloat(),
+                            onValueChange = { onDownloadConcurrency(it.roundToInt()) },
+                            valueRange = CONCURRENCY_MIN.toFloat()..CONCURRENCY_MAX.toFloat(),
+                            steps = CONCURRENCY_MAX - CONCURRENCY_MIN - 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = preferences.downloadConcurrency.toString() + " 路",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = extra.textPrimary,
+                        )
+                    }
+                }
+                HairlineDivider()
+                val currentChunkBytes = preferences.downloadChunkSizeBytes
+                val chunkOptions = if (
+                    currentChunkBytes in CHUNK_SIZE_OPTIONS_BYTES || currentChunkBytes <= 0L
+                ) {
+                    CHUNK_SIZE_OPTIONS_BYTES
+                } else {
+                    (CHUNK_SIZE_OPTIONS_BYTES + currentChunkBytes).sorted()
+                }
+                ChoiceSettingRow(
+                    title = "分块大小",
+                    subtitle = "当前 " + formatChunkSize(currentChunkBytes),
+                ) {
+                    SelectPillGroup {
+                        chunkOptions.forEach { bytes ->
+                            SelectPill(
+                                label = formatChunkSize(bytes),
+                                isSelected = currentChunkBytes == bytes,
+                                onClick = { onChunkSize(bytes) },
+                            )
+                        }
+                    }
+                }
+                HairlineDivider()
+                SettingRow(title = "仅 Wi-Fi 下载") {
+                    Switch(
+                        checked = preferences.wifiOnlyDownload,
+                        onCheckedChange = onWifiOnly,
+                    )
+                }
+            }
+            SettingsSection.HISTORY -> {
+                SettingRow(title = "清空转写稿、总结与对话") {
+                    TextButton(
+                        onClick = { confirmClearHistory = true },
+                        contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                    ) {
+                        Text(
+                            text = "清空",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extra.danger,
+                        )
+                    }
+                }
+                if (historyNotice != null) {
+                    Text(
+                        text = historyNotice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = Space.xs),
+                    )
+                }
+            }
+            SettingsSection.ABOUT -> {
+                SettingRow(title = "BiliMind " + appVersion.ifBlank { "—" })
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -263,298 +493,91 @@ fun SettingsScreen(
     ) {
         TopBar(title = "设置", onBack = onBack)
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            // ErrorCallout 没有关闭按钮；设置页的错误条会一直挂着，补一个「知道了」，
-            // 用户下次成功写入时也会自动清掉。
-            val errorText = error
-            if (errorText != null) {
-                ReadingColumn(modifier = Modifier.padding(top = Space.sm)) {
-                    ErrorCallout(
-                        error = AppError(code = ErrorCode.UNKNOWN, message = errorText),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextButton(
-                        onClick = onDismissError,
-                        modifier = Modifier.align(Alignment.End),
-                        contentPadding = PaddingValues(horizontal = Space.sm),
+        if (expanded) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(adaptive.sidebarWidth)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Space.md, vertical = Space.md),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    SettingsSection.entries.forEach { section ->
+                        val selected = section == selectedSection
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = adaptive.touchTarget)
+                                .clip(VariableCornerShape(Radius.md))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent,
+                                )
+                                .clickable { selectedSectionName = section.name }
+                                .padding(horizontal = Space.lg, vertical = Space.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else extra.textPrimary,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(extra.hairline),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    ReadingColumn(
+                        maxWidth = 760.dp,
+                        modifier = Modifier.padding(bottom = Space.huge),
                     ) {
-                        Text(
-                            text = "知道了",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extra.textSecondary,
+                        errorBlock()
+                        SectionLabel(
+                            text = selectedSection.title,
+                            modifier = Modifier.padding(top = Space.md, bottom = Space.xs),
                         )
+                        SettingsCard {
+                            sectionContent(selectedSection)
+                        }
                     }
                 }
             }
-
-            ReadingColumn(modifier = Modifier.padding(bottom = Space.huge)) {
-
-                // 1. 外观 ------------------------------------------------------
-                SettingsSection("外观") {
-                    ChoiceSettingRow(
-                        title = "暗色模式",
-                    ) {
-                        SelectPillGroup {
-                            DarkMode.entries.forEach { mode ->
-                                SelectPill(
-                                    label = darkModeLabel(mode),
-                                    isSelected = preferences.darkMode == mode,
-                                    onClick = { onDarkMode(mode) },
-                                )
-                            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                ReadingColumn(modifier = Modifier.padding(bottom = Space.huge)) {
+                    errorBlock()
+                    SettingsSection.entries.forEach { section ->
+                        SectionLabel(
+                            text = section.title,
+                            modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                        )
+                        SettingsCard {
+                            sectionContent(section)
                         }
                     }
-                    HairlineDivider()
-                    SettingRow(
-                        title = "AMOLED 纯黑背景",
-                        enabled = amoledEnabled,
-                    ) {
-                        Switch(
-                            checked = preferences.amoledBlack,
-                            onCheckedChange = onAmoled,
-                            enabled = amoledEnabled,
-                        )
-                    }
-                    HairlineDivider()
-                }
-
-                // 2. 视频处理 --------------------------------------------------
-                SettingsSection("视频处理") {
-                    ChoiceSettingRow(
-                        title = "默认解析模式",
-                    ) {
-                        SelectPillGroup {
-                            ParseMode.entries.forEach { mode ->
-                                SelectPill(
-                                    label = parseModeLabel(mode),
-                                    isSelected = preferences.lastParseMode == mode,
-                                    onClick = { onLastParseMode(mode) },
-                                )
-                            }
-                        }
-                    }
-                    HairlineDivider()
-                    SettingRow(
-                        title = "自动回退 ASR",
-                    ) {
-                        Switch(
-                            checked = preferences.autoFallbackToAsr,
-                            onCheckedChange = onAutoFallback,
-                        )
-                    }
-                    HairlineDivider()
-                    SettingRow(
-                        title = "保留临时文件",
-                    ) {
-                        Switch(
-                            checked = preferences.keepTempFiles,
-                            onCheckedChange = onKeepTempFiles,
-                        )
-                    }
-                    HairlineDivider()
-                    // 阅读偏好的编辑入口在转写阅读页的排版栏里（ReaderDisplay 的档位），
-                    // 设置页只做只读回显，避免同一份偏好出现两套不一致的档位。
-                    SettingRow(
-                        title = "阅读偏好",
-                        subtitle = "字号 " + formatScale(preferences.readerFontScale) +
-                            "× · 行高 " + formatScale(preferences.readerLineHeightScale) +
-                            "× · 段距 " + preferences.readerParagraphGapDp + " dp",
-                    )
-                    HairlineDivider()
-                }
-
-                // 3. B站账号 ----------------------------------------------------
-                SettingsSection("B站账号") {
-                    CookieSettingRow(
-                        configured = cookieConfigured,
-                        notice = cookieNotice,
-                        savedTick = cookieSavedTick,
-                        onSave = onSaveCookie,
-                        onDelete = onDeleteCookie,
-                        onDismissNotice = onDismissCookieNotice,
-                    )
-                    HairlineDivider()
-                }
-
-                // 4. ASR --------------------------------------------------------
-                SettingsSection("ASR") {
-                    ChoiceSettingRow(
-                        title = "默认转写引擎",
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            SelectPillGroup {
-                                ASR_PROVIDER_OPTIONS.forEach { option ->
-                                    SelectPill(
-                                        label = option.label,
-                                        isSelected = preferences.defaultAsrProviderId == option.id,
-                                        onClick = { onDefaultAsrProvider(option.id) },
-                                    )
-                                }
-                            }
-                            AsrStatusLine(preferences.defaultAsrProviderId)
-                        }
-                    }
-                    HairlineDivider()
-                }
-
-                // 5. AI 模型 ----------------------------------------------------
-                SettingsSection("AI 模型") {
-                    SettingRow(
-                        title = "模型管理",
-                        subtitle = if (providers.isEmpty()) "未配置服务商" else "已配置 " + providers.size + " 个服务商",
-                    ) {
-                        if (onOpenModels != null) {
-                            TextButton(
-                                onClick = onOpenModels,
-                                contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                            ) {
-                                Text(
-                                    text = "管理",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "未接入",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = extra.textTertiary,
-                            )
-                        }
-                    }
-                    HairlineDivider()
-                    ChoiceSettingRow(
-                        title = "默认总结模型",
-                    ) {
-                        ModelDefaultOptions(
-                            providers = providers,
-                            selectedId = summaryDefaultId,
-                            onSelect = onDefaultSummaryProvider,
-                        )
-                    }
-                    HairlineDivider()
-                    ChoiceSettingRow(
-                        title = "默认对话模型",
-                    ) {
-                        ModelDefaultOptions(
-                            providers = providers,
-                            selectedId = chatDefaultId,
-                            onSelect = onDefaultChatProvider,
-                        )
-                    }
-                    HairlineDivider()
-                }
-
-                // 6. WorkBuddy 账号 ----------------------------------------------
-                // 文案与限制说明在 WorkBuddyAccountSection 内：开放平台无移动应用类资质（R-01），
-                // 授权可能因审核失败；授权后也只能用平台默认模型、不能用积分、不支持多轮 messages。
-                SettingsSection("WorkBuddy 账号") {
-                    WorkBuddyAccountSection(
-                        state = workBuddy,
-                        onStartLogin = onWorkBuddyStartLogin,
-                        onCancelLogin = onWorkBuddyCancelLogin,
-                        onLogout = onWorkBuddyLogout,
-                        onDismissNotice = onDismissWorkBuddyNotice,
-                    )
-                    HairlineDivider()
-                }
-
-                // 7. 下载管理 ---------------------------------------------------
-                SettingsSection("下载管理") {
-                    ChoiceSettingRow(
-                        title = "下载并发",
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.md),
-                        ) {
-                            Slider(
-                                value = preferences.downloadConcurrency.toFloat(),
-                                onValueChange = { onDownloadConcurrency(it.roundToInt()) },
-                                valueRange = CONCURRENCY_MIN.toFloat()..CONCURRENCY_MAX.toFloat(),
-                                steps = CONCURRENCY_MAX - CONCURRENCY_MIN - 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = preferences.downloadConcurrency.toString() + " 路",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = extra.textPrimary,
-                            )
-                        }
-                    }
-                    HairlineDivider()
-                    val currentChunkBytes = preferences.downloadChunkSizeBytes
-                    // 偏好里可能是历史值或非 1/2/4/8 MB 的合法值：把它也放进选项里，
-                    // 否则当前值没有任何一个药丸被选中，用户会以为设置丢了。
-                    val chunkOptions = if (
-                        currentChunkBytes in CHUNK_SIZE_OPTIONS_BYTES || currentChunkBytes <= 0L
-                    ) {
-                        CHUNK_SIZE_OPTIONS_BYTES
-                    } else {
-                        (CHUNK_SIZE_OPTIONS_BYTES + currentChunkBytes).sorted()
-                    }
-                    ChoiceSettingRow(
-                        title = "分块大小",
-                        subtitle = "当前 " + formatChunkSize(currentChunkBytes),
-                    ) {
-                        SelectPillGroup {
-                            chunkOptions.forEach { bytes ->
-                                SelectPill(
-                                    label = formatChunkSize(bytes),
-                                    isSelected = currentChunkBytes == bytes,
-                                    onClick = { onChunkSize(bytes) },
-                                )
-                            }
-                        }
-                    }
-                    HairlineDivider()
-                    SettingRow(
-                        title = "仅 Wi-Fi 下载",
-                    ) {
-                        Switch(
-                            checked = preferences.wifiOnlyDownload,
-                            onCheckedChange = onWifiOnly,
-                        )
-                    }
-                    HairlineDivider()
-                }
-
-                // 8. 历史记录 ---------------------------------------------------
-                SettingsSection("历史记录") {
-                    SettingRow(
-                        title = "清空转写稿、总结与对话",
-                    ) {
-                        TextButton(
-                            onClick = { confirmClearHistory = true },
-                            contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                        ) {
-                            Text(
-                                text = "清空",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = extra.danger,
-                            )
-                        }
-                    }
-                    if (historyNotice != null) {
-                        Text(
-                            text = historyNotice,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(bottom = Space.xs),
-                        )
-                    }
-                    HairlineDivider()
-                }
-
-                // 9. 关于 -------------------------------------------------------
-                SettingsSection("关于") {
-                    SettingRow(title = "BiliMind " + appVersion.ifBlank { "—" })
-                    HairlineDivider()
                 }
             }
         }
@@ -583,17 +606,28 @@ fun SettingsScreen(
 // 私有小组件
 // ---------------------------------------------------------------------------
 
-/** 一个设置分组：SectionLabel + 行列表。行与行之间由调用方显式放 [HairlineDivider]。 */
+/** iPad 设置风格的分组卡片：变曲率圆角、表面色、行内分隔线。 */
 @Composable
-private fun SettingsSection(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    SectionLabel(
-        text = title,
-        modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.lg))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = Space.lg),
+        content = content,
     )
-    Column(modifier = Modifier.fillMaxWidth(), content = content)
+}
+
+private enum class SettingsSection(val title: String) {
+    APPEARANCE("外观"),
+    VIDEO("视频处理"),
+    BILI_ACCOUNT("B站账号"),
+    MODELS("AI 模型"),
+    WORKBUDDY("WorkBuddy 账号"),
+    DOWNLOAD("下载管理"),
+    HISTORY("历史记录"),
+    ABOUT("关于"),
 }
 
 /**
@@ -623,6 +657,13 @@ private fun SettingRow(
                 style = MaterialTheme.typography.titleSmall,
                 color = if (enabled) extra.textPrimary else extra.textTertiary,
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled) extra.textSecondary else extra.textTertiary,
+                )
+            }
         }
         if (control != null) {
             Spacer(Modifier.width(Space.md))
@@ -657,6 +698,13 @@ private fun ChoiceSettingRow(
             style = MaterialTheme.typography.titleSmall,
             color = extra.textPrimary,
         )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.textSecondary,
+            )
+        }
         Spacer(Modifier.height(Space.sm))
         content()
     }
@@ -790,22 +838,6 @@ private fun ModelDefaultOptions(
     }
 }
 
-/** ASR 当前选择的来源与状态说明。 */
-@Composable
-private fun AsrStatusLine(providerId: String) {
-    val option = ASR_PROVIDER_OPTIONS.firstOrNull { it.id == providerId }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusPill(
-            text = when {
-                option != null -> option.kindText
-                providerId.isBlank() -> "未选择"
-                else -> "未识别"
-            },
-            tone = option?.tone ?: PillTone.NEUTRAL,
-        )
-    }
-}
-
 /**
  * B站 Cookie 设置块：状态 + 遮蔽输入 + 保存 / 删除。
  *
@@ -930,9 +962,11 @@ private fun CookieSettingRow(
 @Composable
 private fun WorkBuddyAccountSection(
     state: WorkBuddyUiState,
+    modelCount: Int,
     onStartLogin: () -> Unit,
     onCancelLogin: () -> Unit,
     onLogout: () -> Unit,
+    onRefreshModels: () -> Unit,
     onDismissNotice: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
@@ -1010,6 +1044,22 @@ private fun WorkBuddyAccountSection(
                                 color = if (state.loading) extra.textTertiary else extra.danger,
                             )
                         }
+                        // 目录可能随订阅/灰度变化，也可能上次同步失败；这里给出显式刷新入口。
+                        TextButton(
+                            onClick = onRefreshModels,
+                            enabled = !state.loading && !state.modelSyncing,
+                            contentPadding = PaddingValues(horizontal = Space.sm),
+                        ) {
+                            Text(
+                                text = if (state.modelSyncing) "同步中…" else "刷新模型",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (state.loading || state.modelSyncing) {
+                                    extra.textTertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
                     }
                     else -> {
                         TextButton(
@@ -1030,22 +1080,62 @@ private fun WorkBuddyAccountSection(
                     }
                 }
             }
+            if (state.account.loggedIn) {
+                Text(
+                    text = buildWorkBuddyAccountLine(state.account),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.textSecondary,
+                )
+            }
+            when {
+                state.account.loggedIn && state.modelSyncing -> {
+                    Text(
+                        text = "正在同步 WorkBuddy 模型目录…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                    )
+                }
+                state.account.loggedIn && state.modelSyncError == null && modelCount > 0 -> {
+                    Text(
+                        text = "已同步 WorkBuddy 模型 " + modelCount + " 个",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                    )
+                }
+                state.account.loggedIn && state.modelSyncError == null -> {
+                    Text(
+                        text = "尚未同步 WorkBuddy 模型，可点「刷新模型」重试",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textTertiary,
+                    )
+                }
+            }
         }
 
-        // 回执优先于读取错误：操作结果（已连接/已取消/失败原因）比旧的后台读取错误更贴近当下。
-        val noticeText = state.notice ?: state.accountError
-        if (!noticeText.isNullOrBlank()) {
+        // 账号回执与模型同步回执分开展示：两者可能同时存在（例如刚连上但目录拉取失败），
+        // 合成一条会导致后写入的错误把「已连接」盖掉，用户看不到真实状态。
+        val accountText = state.notice ?: state.accountError
+        val syncText = state.modelSyncError ?: state.modelSyncNotice
+        val accountTextIsError = accountText != null && state.notice == null
+        val syncTextIsError = syncText != null && state.modelSyncError != null
+        if (!accountText.isNullOrBlank() || !syncText.isNullOrBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = noticeText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (state.notice == null && state.accountError != null) {
-                        extra.danger
-                    } else {
-                        extra.textSecondary
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    if (!accountText.isNullOrBlank()) {
+                        Text(
+                            text = accountText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (accountTextIsError) extra.danger else extra.textSecondary,
+                        )
+                    }
+                    if (!syncText.isNullOrBlank()) {
+                        Text(
+                            text = syncText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (syncTextIsError) extra.danger else extra.textSecondary,
+                        )
+                    }
+                }
                 TextButton(
                     onClick = onDismissNotice,
                     contentPadding = PaddingValues(horizontal = Space.sm),
@@ -1180,22 +1270,3 @@ private const val MIB = 1024L * 1024L
 /** 分块大小档位：1 / 2 / 4 / 8 MB（旧的 2 MB 默认仍在新档位里）。 */
 private val CHUNK_SIZE_OPTIONS_BYTES: List<Long> =
     listOf(1L, 2L, 4L, 8L).map { it * MIB }
-
-/**
- * ASR 引擎选项。
- *
- * 目前 `:data:asr` 只提供本地 SenseVoice（`AsrConfig` / `SenseVoiceBridge`），
- * 云端选项在偏好与既有设置页里已经存在（`deepseek`），因此保留可选；
- * 状态说明里如实写「取决于应用装配的 ASR 实现」，不承诺一定能用。
- */
-private data class AsrOption(
-    val id: String,
-    val label: String,
-    val kindText: String,
-    val tone: PillTone,
-)
-
-private val ASR_PROVIDER_OPTIONS: List<AsrOption> = listOf(
-    AsrOption(id = "sensevoice_local", label = "本地 SenseVoice", kindText = "本地", tone = PillTone.ACCENT),
-    AsrOption(id = "deepseek", label = "DeepSeek 云端", kindText = "云端", tone = PillTone.NEUTRAL),
-)

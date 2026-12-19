@@ -185,7 +185,19 @@ fun ModelEditScreen(
                     }
 
                     // --- API Key ----------------------------------------------
-                    FormSection(title = "API Key") {
+                    if (kind == ProviderKind.WORKBUDDY) {
+                        // WorkBuddy 的模型统一使用设置页里的账号授权 token，没有单独的 API Key；
+                        // 显示密钥输入框会诱导用户去填一个根本不会被读取的 Key。
+                        FormSection(title = "账号授权") {
+                            StatusPill(text = "使用 WorkBuddy 登录态", tone = PillTone.NEUTRAL)
+                            Text(
+                                text = "WorkBuddy 模型无需填写 API Key；在设置页完成 WorkBuddy 登录后，" +
+                                    "同步的模型会自动使用账号授权。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extra.textSecondary,
+                            )
+                        }
+                    } else FormSection(title = "API Key") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusPill(
                                 text = when {

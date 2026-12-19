@@ -101,7 +101,8 @@ fun DownloadScreen(
     onOpenTranscribe: (bvid: String, partId: Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    val gutter = if (rememberIsExpandedLayout()) Layout.tabletGutter else Layout.phoneGutter
+    val adaptive = LocalAdaptiveSizes.current
+    val gutter = adaptive.screenGutter
 
     Column(
         modifier = modifier
@@ -136,7 +137,7 @@ fun DownloadScreen(
                     body = "在首页解析视频后，选择清晰度即可加入下载队列。",
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .widthIn(max = Layout.maxContentWidth)
+                        .widthIn(max = adaptive.contentMaxWidth)
                         .fillMaxWidth(),
                 )
 
@@ -145,7 +146,7 @@ fun DownloadScreen(
                     // 否则 fillMaxSize 会先把宽度顶到屏宽，widthIn 就失效了。
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .widthIn(max = Layout.maxContentWidth)
+                        .widthIn(max = adaptive.contentMaxWidth)
                         .fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = gutter,
@@ -194,13 +195,14 @@ private fun ActionErrorBanner(
     onDismiss: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Row(
             modifier = Modifier
-                .widthIn(max = Layout.maxContentWidth)
+                .widthIn(max = adaptive.contentMaxWidth)
                 .fillMaxWidth()
                 .padding(start = gutter, end = gutter, top = Space.sm, bottom = Space.xs),
             verticalAlignment = Alignment.CenterVertically,

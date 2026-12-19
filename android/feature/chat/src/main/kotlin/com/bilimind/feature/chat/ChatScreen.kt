@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,7 +55,7 @@ import com.bilimind.core.common.model.ChatRole
 import com.bilimind.core.common.model.RetrievedSegment
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.HairlineDivider
-import com.bilimind.core.ui.component.ReaderParagraph
+import com.bilimind.core.ui.component.MarkdownText
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.TopBar
@@ -136,11 +137,55 @@ fun ChatRoute(
 }
 
 /**
+ * 可内嵌的对话面板：订阅同一个 [ChatViewModel]、按 (bvid, sessionId) 加载历史，
+ * 只渲染「消息列表 + 错误条 + 输入栏」，不带头部 TopBar。
+ *
+ * 给「AI 总结页内继续对话」复用：与 [ChatRoute] 共用同一个 ViewModel/Repository 会话
+ * （同一 bvid、sessionId = 0L 自动复用已有会话），因此历史和后续问答是连续的。
+ *
+ * @param viewModel 对话 ViewModel（由调用方按 ChatViewModelFactory 创建并持有）
+ * @param modifier 作用于面板根布局；需要由父布局给出有界高度（如 `Modifier.weight(1f)`）
+ * @param bvid 可选：视频 bvid，非空时触发 `loadHistory`
+ * @param sessionId 可选：指定会话 id；`0L` 表示自动取已有会话
+ * @param onSeekToMs 点击带可信时间戳的引用片段时定位播放（毫秒）
+ * @param applyImePadding 是否在面板内部处理 IME insets；嵌在已统一处理 IME 的页面里时传 false
+ */
+@Composable
+fun ChatPanel(
+    viewModel: ChatViewModel,
+    modifier: Modifier = Modifier,
+    bvid: String? = null,
+    sessionId: Long = 0L,
+    onSeekToMs: ((Long) -> Unit)? = null,
+    applyImePadding: Boolean = true,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(bvid, sessionId) {
+        if (!bvid.isNullOrBlank()) {
+            viewModel.loadHistory(bvid, sessionId)
+        }
+    }
+
+    ChatBody(
+        state = state,
+        onInputChange = viewModel::onInputChange,
+        onSend = viewModel::send,
+        onStop = viewModel::stop,
+        onRegenerate = viewModel::regenerate,
+        onSeekToMs = onSeekToMs,
+        modifier = modifier,
+        applyImePadding = applyImePadding,
+    )
+}
+
+/**
  * AI 对话页的纯展示层（吃不可变 [ChatUiState] + 回调）。
  *
  * 排版决策：**不用大气泡**。
  * - 用户消息靠右、`surfaceVariant` 浅色小圆角底，只做「谁在说」的区分；
- * - AI 消息左对齐走 `ReaderParagraph` 正文排版（`textPrimary`），像读一段答案而不是聊天气泡；
+ * - AI 消息左对齐走 `MarkdownText` 正文排版（`textPrimary`），支持标题/粗体/斜体/列表/代码块/
+ *   引用/链接/分隔线，像读一段答案而不是聊天气泡，并包 `SelectionContainer` 支持长按复制；
  * - 引用片段放在回答上方，用 2dp 左竖线（`hairline`）的轻量引用块，每条 `[mm:ss] 摘要`；
  *   **时间标签只在时间戳可信且存在时出现**（`TimestampLabel.labelFor` 返回 null 就只显示文本），
  *   这是防伪造时间戳的展示闸口之一。
@@ -171,8 +216,6 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
-    val context = LocalContext.current
-    val listState = rememberLazyListState()
 
     // 清空会话的二次确认：清空会删除已持久化的全部消息，属于不可逆操作。
     var showClearDialog by remember { mutableStateOf(false) }
@@ -219,25 +262,10 @@ fun ChatScreen(
         )
     }
 
-    // 自动跟随到底部：消息条数变化（新问题/新回答占位）或最后一条正文增长（流式逐字）时触发。
-    // scrollToItem 会被列表夹到最大可滚动距离，所以短内容时不会把页面顶上去，长回答时看到最新一行。
-    val lastMessage = state.messages.lastOrNull()
-    val lastLength = lastMessage?.content?.length ?: 0
-    LaunchedEffect(state.messages.size, lastLength) {
-        if (state.messages.isNotEmpty()) {
-            listState.scrollToItem(state.messages.lastIndex)
-        }
-    }
-
-    // 仅最后一条 AI 回答允许「重新生成」（ViewModel 的 regenerate 基于最后一条用户问题重问）。
-    val lastAssistantId = state.messages.lastOrNull { it.role == ChatRole.ASSISTANT }?.id
-
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            // 键盘适配：IME 弹起时压缩消息区，输入区始终贴在键盘上方。
-            .imePadding(),
+            .background(MaterialTheme.colorScheme.background),
     ) {
         TopBar(
             title = state.videoTitle.ifBlank { "AI 对话" },
@@ -256,6 +284,69 @@ fun ChatScreen(
             },
         )
 
+        // 消息区 + 错误条 + 输入栏：抽成 ChatBody，供对话页与总结页内嵌面板复用。
+        ChatBody(
+            state = state,
+            onInputChange = onInputChange,
+            onSend = onSend,
+            onStop = onStop,
+            onRegenerate = onRegenerate,
+            onSeekToMs = onSeekToMs,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * 对话展示主体（纯展示 + 回调）：消息列表 / 空态 / 错误条 / 输入栏，不包含顶栏。
+ *
+ * 根布局 `imePadding()` 跟随键盘，父布局需给出有界高度（如 `weight(1f)` 或固定高度）。
+ * 用于 [ChatScreen] 与 [ChatPanel]，也便于单独嵌入其它页面（如总结页内继续对话）。
+ *
+ * @param state 当前 UI 状态
+ * @param onInputChange 输入框文本变化
+ * @param onSend 发送问题；入参是当前输入文本
+ * @param onStop 停止生成
+ * @param onRegenerate 重新生成最后一条回答
+ * @param onSeekToMs 点击带可信时间戳的引用片段时定位播放（毫秒）
+ * @param modifier 作用于根布局
+ * @param applyImePadding 是否在根布局处理 IME insets（独立使用为 true；嵌入已处理 IME 的页面为 false）
+ */
+@Composable
+fun ChatBody(
+    state: ChatUiState,
+    onInputChange: (String) -> Unit,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onRegenerate: () -> Unit,
+    onSeekToMs: ((Long) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    applyImePadding: Boolean = true,
+) {
+    val extra = LocalBiliMindExtra.current
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+
+    // 自动跟随到底部：消息条数变化（新问题/新回答占位）或最后一条正文增长（流式逐字）时触发。
+    // scrollToItem 会被列表夹到最大可滚动距离，所以短内容时不会把页面顶上去，长回答时看到最新一行。
+    val lastMessage = state.messages.lastOrNull()
+    val lastLength = lastMessage?.content?.length ?: 0
+    LaunchedEffect(state.messages.size, lastLength) {
+        if (state.messages.isNotEmpty()) {
+            listState.scrollToItem(state.messages.lastIndex)
+        }
+    }
+
+    // 仅最后一条 AI 回答允许「重新生成」（ViewModel 的 regenerate 基于最后一条用户问题重问）。
+    val lastAssistantId = state.messages.lastOrNull { it.role == ChatRole.ASSISTANT }?.id
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            // 键盘适配：IME 弹起时压缩消息区，输入区始终贴在键盘上方。
+            .then(if (applyImePadding) Modifier.imePadding() else Modifier),
+    ) {
         // 消息区占满剩余高度：空态居中提示，有消息时 LazyColumn（key = 消息 id，流式更新不重建列表）。
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
@@ -378,7 +469,7 @@ private fun ChatEmptyState(
 /**
  * 单条消息。
  * - 用户：右对齐、`surfaceVariant` 浅色小圆角底（没有头像/气泡尾巴，只做发言方区分）。
- * - AI：左对齐文章式正文（`ReaderParagraph`），上方引用块，下方「复制 / 重新生成」。
+ * - AI：左对齐文章式正文（`MarkdownText` + `SelectionContainer`），上方引用块，下方「复制 / 重新生成」。
  * - SYSTEM：低权重小字（一般不会出现在对话列表，兜底展示）。
  */
 @Composable
@@ -428,10 +519,14 @@ private fun ChatMessageItem(
                         )
                     }
                     if (message.content.isNotEmpty()) {
-                        ReaderParagraph(
-                            text = message.content,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        // AI 输出是 Markdown：标题/粗体/斜体/列表/代码块/引用/链接等交给 MarkdownText。
+                        // 包 SelectionContainer，长按可选中复制正文。
+                        SelectionContainer {
+                            MarkdownText(
+                                text = message.content,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                     if (isStreamingPlaceholder) {
                         // 刚按下发送、还没收到第一个字：给一个低权重占位，避免一片空白像卡住。

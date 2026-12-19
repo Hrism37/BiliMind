@@ -44,7 +44,7 @@ class TranscribeMappingTest {
     @Test
     fun `绝对口径的句尾溢出容差内钳到块尾`() {
         val chunk = chunk("seg_000", 0L, 30_000L, 0)
-        // 29_950..30_060：句尾比块尾多 60ms（SenseVoice token 时长），容差内应保留而不是降级。
+        // 29_950..30_060：句尾比块尾多 60ms，容差内应保留而不是降级。
         val range = requireNotNull(toGlobalTimeRange(29_950L, 30_060L, chunk)) { "容差内句尾不应被丢弃" }
         assertEquals(29_950L to 30_000L, range)
     }
@@ -184,18 +184,18 @@ class TranscribeMappingTest {
     // ---------- 标签与 id ----------
 
     @Test
-    fun `source按provider映射为LOCAL或CLOUD`() {
-        assertEquals(TranscriptSource.LOCAL_ASR, transcriptSourceFor("sensevoice_local"))
+    fun `source对所有provider均为CLOUD_ASR`() {
+        // 本地 SenseVoice 已移除：任何 provider id 的结果都记云端（LOCAL_ASR 只用于历史数据展示）。
         assertEquals(TranscriptSource.CLOUD_ASR, transcriptSourceFor("deepseek"))
-        assertEquals(TranscriptSource.LOCAL_ASR, transcriptSourceFor("my_local_asr"))
         assertEquals(TranscriptSource.CLOUD_ASR, transcriptSourceFor("my_cloud_asr"))
+        assertEquals(TranscriptSource.CLOUD_ASR, transcriptSourceFor("sensevoice_local"))
     }
 
     @Test
     fun `model标签已知provider用固定标签_未知provider退回providerId`() {
-        assertEquals("sensevoice-small", defaultModelLabelFor("sensevoice_local"))
         assertEquals("deepseek-asr", defaultModelLabelFor("deepseek"))
         assertEquals("plain_cloud", defaultModelLabelFor("plain_cloud"))
+        assertEquals("x", defaultModelLabelFor("x"))
     }
 
     @Test

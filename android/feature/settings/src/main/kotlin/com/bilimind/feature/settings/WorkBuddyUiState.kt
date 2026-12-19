@@ -42,4 +42,13 @@ data class WorkBuddyUiState(
 
     /** 操作回执（失败原因、已取消、已连接、已退出）；界面以醒目的文字条展示。 */
     val notice: String? = null,
+
+    /** 是否正在后台拉取 WorkBuddy 模型目录并合并进模型仓库。 */
+    val modelSyncing: Boolean = false,
+
+    /** 模型同步失败的原因；界面在账号分区里显示，不清掉账号本身的状态。 */
+    val modelSyncError: String? = null,
+
+    /** 模型同步成功的短回执（同步了多少个模型）；与 [notice] 分开，避免覆盖授权回执。 */
+    val modelSyncNotice: String? = null,
 )

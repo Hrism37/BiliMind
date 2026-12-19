@@ -1,7 +1,6 @@
 package com.bilimind.app.di
 
 import android.content.Context
-import android.app.ActivityManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.bilimind.core.common.dispatch.AppDispatchers
@@ -52,9 +51,7 @@ import com.bilimind.data.llm.openai.OpenAiCompatAiProvider
 import com.bilimind.data.llm.summarize.VideoChatEngineImpl
 import com.bilimind.data.llm.summarize.VideoSummarizerImpl
 import com.bilimind.data.asr.AsrConfig
-import com.bilimind.data.asr.AsrEngine
 import com.bilimind.data.asr.AsrProviderFactory
-import com.bilimind.data.asr.SenseVoiceBridgeReflective
 import com.bilimind.data.media.AudioExtractorImpl
 import com.bilimind.data.download.DownloadEngine
 import com.bilimind.data.parser.BiliParser
@@ -286,7 +283,14 @@ class AppGraph(context: Context) {
      * 且 token 只留在组合根与加密存储里，界面拿到的 WorkBuddyAccount 不含任何凭据。
      */
     val workBuddyAccountGateway: WorkBuddyAccountGateway by lazy {
-        WorkBuddyAccountGatewayAdapter(workBuddyAuth)
+        WorkBuddyAccountGatewayAdapter(
+            auth = workBuddyAuth,
+            modelSyncer = WorkBuddyModelSyncer(
+                auth = workBuddyAuth,
+                catalog = workBuddyCatalog,
+                repository = aiModelRepository,
+            ),
+        )
     }
 
     /**
@@ -384,39 +388,21 @@ class AppGraph(context: Context) {
     }
 
     /**
-     * 本地 SenseVoice 桥。只在 sherpa-onnx 动态库可用时创建；否则为 null，
-     * 本地 provider 会在 prepare() 报「模型/库缺失」，而不是在装配期崩溃。
-     */
-    private val asrBridge: SenseVoiceBridgeReflective? by lazy {
-        if (SenseVoiceBridgeReflective.isSherpaOnnxAvailable()) SenseVoiceBridgeReflective() else null
-    }
-
-    /** SenseVoice 模型目录（模型下载/导入也写到这里，与 AsrConfig KDoc 约定一致）。 */
-    val asrModelDir: String by lazy {
-        File(appContext.noBackupFilesDir, "asr/sensevoice").absolutePath
-    }
-
-    /**
      * 现读密钥、现建 ASR provider。
      *
-     * 不缓存云端 provider：DeepSeek Key 在构造 AsrConfig 时被静态捕获进客户端，
-     * 缓存会继续用旧 Key。每次转写前调用一次即可（本地 provider 构造很轻）。
-     * 用户选择本地但设备内存不足时，[AsrConfig.effectiveEngine] 会自动降级到云端。
+     * 不缓存 provider：DeepSeek Key 在构造 AsrConfig 时被静态捕获进客户端，
+     * 缓存会继续用旧 Key。每次转写前调用一次即可。
+     * 本地 SenseVoice 引擎已移除，这里始终返回云端 DeepSeek provider。
      */
     suspend fun createAsrProvider(providerId: String): AsrProvider {
-        val deepSeekKey = readDeepSeekKey()
-        val am = appContext.getSystemService(ActivityManager::class.java)
         val config = AsrConfig(
-            engine = if (providerId == "deepseek") AsrEngine.CLOUD_DEEPSEEK else AsrEngine.LOCAL_SENSE_VOICE,
-            modelDir = asrModelDir,
-            cloudApiKey = deepSeekKey,
-            isLowRamDevice = am?.isLowRamDevice ?: false,
-            memoryClassMb = am?.memoryClass ?: 192,
+            cloudApiKey = readDeepSeekKey(),
+            cloudEndpoint = AsrConfig.CLOUD_ENDPOINT,
+            cloudTimeoutMs = AsrConfig.CLOUD_TIMEOUT_MS,
         )
         return AsrProviderFactory.createForProviderId(
             providerId = providerId,
             config = config,
-            bridge = asrBridge,
             http = null,
         )
     }

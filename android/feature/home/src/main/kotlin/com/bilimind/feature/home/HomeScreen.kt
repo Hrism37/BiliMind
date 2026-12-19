@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -184,6 +185,7 @@ fun HomeScreen(
     }
 
     val isExpanded = rememberIsExpandedLayout()
+    val adaptive = LocalAdaptiveSizes.current
 
     Box(
         modifier = Modifier
@@ -194,20 +196,26 @@ fun HomeScreen(
             TopBar(
                 title = "BiliMind",
                 actions = {
-                    IconButton(onClick = onOpenSearch) {
+                    IconButton(
+                        onClick = onOpenSearch,
+                        modifier = Modifier.size(adaptive.touchTarget),
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Search,
                             contentDescription = "搜索",
                             tint = extra.textPrimary,
-                            modifier = Modifier.size(IconSize.lg),
+                            modifier = Modifier.size(adaptive.icon),
                         )
                     }
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(adaptive.touchTarget),
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "设置",
                             tint = extra.textPrimary,
-                            modifier = Modifier.size(IconSize.lg),
+                            modifier = Modifier.size(adaptive.icon),
                         )
                     }
                 },
@@ -218,13 +226,13 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(horizontal = Layout.tabletGutter),
+                        .padding(horizontal = adaptive.screenGutter),
                 ) {
                     Column(
                         modifier = Modifier
                             .weight(0.9f)
                             .verticalScroll(rememberScrollState())
-                            .padding(end = Space.xl),
+                            .padding(end = Space.xxl),
                     ) {
                         HomeEditor(
                             input = input,
@@ -243,7 +251,7 @@ fun HomeScreen(
                             HomeErrorBlock(error = error, onDismiss = onDismissError)
                         }
                     }
-                    Column(modifier = Modifier.weight(1.1f).padding(start = Space.xl)) {
+                    Column(modifier = Modifier.weight(1.1f).padding(start = Space.xxl)) {
                         SectionLabel(
                             text = "最近处理",
                             modifier = Modifier.padding(top = Space.lg, bottom = Space.xs),
@@ -504,6 +512,7 @@ private fun ModeOption(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = modifier
             .clip(VariableCornerShape(Radius.md))
@@ -512,7 +521,9 @@ private fun ModeOption(
                 role = Role.RadioButton,
                 onClick = onClick,
             )
+            .heightIn(min = adaptive.touchTarget)
             .padding(vertical = Space.xs),
+        verticalArrangement = Arrangement.Center,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -546,9 +557,11 @@ private fun RecentVideoRow(
     onLongClick: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = adaptive.listRowMinHeight)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -588,9 +601,10 @@ private fun RecentVideoRow(
 @Composable
 private fun RecentCover(coverUrl: String?, durationMs: Long) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Box(
         modifier = Modifier
-            .size(width = 96.dp, height = 54.dp)
+            .size(width = adaptive.thumbnailWidth, height = adaptive.thumbnailHeight)
             .clip(VariableCornerShape(Radius.sm))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,

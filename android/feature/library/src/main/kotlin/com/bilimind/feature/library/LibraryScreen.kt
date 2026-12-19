@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +72,7 @@ import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.theme.IconSize
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 
@@ -162,11 +164,16 @@ fun LibraryScreen(
             TopBar(
                 title = "资料库",
                 actions = {
-                    IconButton(onClick = onRefresh) {
+                    val adaptive = LocalAdaptiveSizes.current
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.size(adaptive.touchTarget),
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
                             contentDescription = "刷新",
                             tint = extra.textPrimary,
+                            modifier = Modifier.size(adaptive.icon),
                         )
                     }
                 },
@@ -337,6 +344,7 @@ private fun LibraryHeader(
                                     extra.hairline
                                 },
                             ),
+                            modifier = Modifier.heightIn(min = LocalAdaptiveSizes.current.touchTarget),
                         )
                     }
                 }
@@ -469,11 +477,13 @@ private fun LibraryRow(
     onRequestDelete: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = adaptive.listRowMinHeight)
             // 长按整行等同于点「更多 → 删除」：直接弹二次确认框，少一次点击。
             // 为什么不弹菜单：行右侧的更多按钮已提供菜单入口，长按再弹菜单会多一步。
             .combinedClickable(
@@ -533,11 +543,15 @@ private fun LibraryRow(
         // 更多菜单：触屏上「删除」的显式入口，同时给读屏/键盘用户提供可达路径
         // （长按手势对辅助技术不友好）。
         Box {
-            IconButton(onClick = { menuExpanded = true }) {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.size(adaptive.touchTarget),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.MoreVert,
                     contentDescription = "更多操作",
                     tint = extra.textSecondary,
+                    modifier = Modifier.size(adaptive.icon),
                 )
             }
             DropdownMenu(
@@ -581,10 +595,11 @@ private fun LibraryRow(
 @Composable
 private fun CoverThumbnail(coverUrl: String?) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     val shape = VariableCornerShape(Radius.sm)
     Box(
         modifier = Modifier
-            .size(width = 96.dp, height = 54.dp)
+            .size(width = adaptive.thumbnailWidth, height = adaptive.thumbnailHeight)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
@@ -594,7 +609,7 @@ private fun CoverThumbnail(coverUrl: String?) {
                 imageVector = Icons.Filled.PlayArrow,
                 contentDescription = null,
                 tint = extra.textTertiary,
-                modifier = Modifier.size(IconSize.lg),
+                modifier = Modifier.size(adaptive.icon),
             )
         } else {
             AsyncImage(

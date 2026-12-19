@@ -188,101 +188,70 @@ class TranscribeCoordinator(
             return@flow
         }
 
-        // --- 3. 按用户设置跑转写管线 ----------------------------------------------
-        val current = preferences.current()
-        val requestedProviderId = current.defaultAsrProviderId
-        // 只有「默认是本地 + 开了自动回退」才追加一次云端重试；默认就是云端时不再回退（无处可退）。
-        // 用列表而不是 while 循环：长度恒为 1 或 2，结构上就杜绝了无限重试。
-        val providerIds = if (
-            current.autoFallbackToAsr && requestedProviderId != TranscribePipeline.PROVIDER_ID_DEEPSEEK
-        ) {
-            listOf(requestedProviderId, TranscribePipeline.PROVIDER_ID_DEEPSEEK)
-        } else {
-            listOf(requestedProviderId)
-        }
+        // --- 3. 跑云端转写管线 ------------------------------------------------------
+        // 本地 SenseVoice 已移除，当前唯一可用的 ASR 是 DeepSeek 云端（110s 分块 + 2s 重叠）。
+        // 不再按偏好里的本地 provider 分叉，也不存在本地失败后的自动回退。
         val outDir = File(cacheDir, "asr-$bvid-$partId").apply { mkdirs() }
+        val providerId = TranscribePipeline.PROVIDER_ID_DEEPSEEK
 
         var done = false
-        // 进度基线：本地尝试已经发到的最大 fraction；回退后云端尝试只允许在这个值之上继续涨。
-        var lastFraction = 0.35f
         var lastError: AppError? = null
+        var lastTranscribeFraction = 0.35f
         try {
-            for ((attemptIndex, providerId) in providerIds.withIndex()) {
-                // 本地 SenseVoice 单块 30s 上限（显存/内存）；云端 DeepSeek 上限 120s 且带 2s 重叠更稳。
-                val isCloud = providerId == TranscribePipeline.PROVIDER_ID_DEEPSEEK
-                if (attemptIndex == 0) {
-                    emit(
-                        PrepareEvent.Stage(
-                            PrepareStage.TRANSCRIBING,
-                            0.35f,
-                            if (isCloud) "正在云端识别语音" else "正在本地识别语音",
-                        ),
-                    )
-                } else {
-                    // 进度不回退：本地已经走到 60% 再换成云端，不能从 35% 重新开始。
-                    emit(
-                        PrepareEvent.Stage(
-                            PrepareStage.TRANSCRIBING,
-                            lastFraction,
-                            "本地识别不可用，正在改用 DeepSeek 云端识别",
-                        ),
-                    )
-                }
+            emit(
+                PrepareEvent.Stage(
+                    PrepareStage.TRANSCRIBING,
+                    0.35f,
+                    "正在云端识别语音",
+                ),
+            )
 
-                var attemptError: AppError? = null
-                pipeline.transcribe(
-                    TranscribeRequest(
-                        bvid = bvid,
-                        partId = partId,
-                        videoPath = audioFile.absolutePath,
-                        outDir = outDir.absolutePath,
-                        asrProviderId = providerId,
-                        chunkTargetMs = if (isCloud) 110_000L else 30_000L,
-                        overlapMs = if (isCloud) 2_000L else 0L,
-                    ),
-                ).collect { event ->
-                    when (event) {
-                        is TranscribeEvent.Stage -> {
-                            // 第二轮回退时按同一个 0.35–1.0 区间映射，再夹到已发进度之上：
-                            // 本地失败在 60% 时云端从头跑，进度条先停住（不回退），追上 60% 后继续涨。
-                            val fraction = (0.35f + 0.65f * event.fraction.coerceIn(0f, 1f))
-                                .coerceAtLeast(lastFraction)
-                            lastFraction = fraction
-                            emit(
-                                PrepareEvent.Stage(
-                                    PrepareStage.TRANSCRIBING,
-                                    fraction,
-                                    transcribeStageLabel(event.stage),
-                                ),
-                            )
-                        }
-                        is TranscribeEvent.Done -> {
-                            done = true
-                            emit(
-                                PrepareEvent.Stage(
-                                    PrepareStage.TRANSCRIBING,
-                                    1f,
-                                    "转写稿已保存",
-                                ),
-                            )
-                            emit(PrepareEvent.Done(event.transcript, viaSubtitle = false))
-                        }
-                        is TranscribeEvent.Failed -> attemptError = event.error
+            var attemptError: AppError? = null
+            pipeline.transcribe(
+                TranscribeRequest(
+                    bvid = bvid,
+                    partId = partId,
+                    videoPath = audioFile.absolutePath,
+                    outDir = outDir.absolutePath,
+                    asrProviderId = providerId,
+                    chunkTargetMs = 110_000L,
+                    overlapMs = 2_000L,
+                ),
+            ).collect { event ->
+                when (event) {
+                    is TranscribeEvent.Stage -> {
+                        val fraction = (0.35f + 0.65f * event.fraction.coerceIn(0f, 1f))
+                            .coerceAtLeast(lastTranscribeFraction)
+                        lastTranscribeFraction = fraction
+                        emit(
+                            PrepareEvent.Stage(
+                                PrepareStage.TRANSCRIBING,
+                                fraction,
+                                transcribeStageLabel(event.stage),
+                            ),
+                        )
                     }
+                    is TranscribeEvent.Done -> {
+                        done = true
+                        emit(
+                            PrepareEvent.Stage(
+                                PrepareStage.TRANSCRIBING,
+                                1f,
+                                "转写稿已保存",
+                            ),
+                        )
+                        emit(PrepareEvent.Done(event.transcript, viaSubtitle = false))
+                    }
+                    is TranscribeEvent.Failed -> attemptError = event.error
                 }
-                if (done) break
-                // 流结束却没有 Done/Failed（provider 违约）也要当作失败：既不能停在 35%，
-                // 也不能让回退条件因为「没拿到 error」而失效。
+            }
+            if (!done) {
                 lastError = attemptError ?: AppError(
                     code = ErrorCode.UNKNOWN,
                     message = "转写未返回结果，请重试",
                     detail = "provider=$providerId empty_transcribe_stream",
                     retryable = true,
                 )
-                // 还有下一轮（云端）就继续；云端也失败时循环结束，由下面的 Failed 用云端错误收尾。
-            }
-            if (!done) {
-                // 走到这里说明所有尝试都失败：lastError 是最后一次（云端或唯一一次）的错误。
                 emit(
                     PrepareEvent.Failed(
                         lastError ?: AppError(

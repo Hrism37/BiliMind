@@ -55,11 +55,11 @@ sealed interface TranscribeEvent {
  * @param partId 分 P 的 cid（`Transcript.partId` 即 cid）。
  * @param videoPath 已下载到本地的视频/音频文件路径（交给 `AudioExtractor.extract`）。
  * @param outDir 音频提取、切块与临时文件的输出目录。
- * @param asrProviderId 选中的 ASR provider id（如 `sensevoice_local` / `deepseek`）。
+ * @param asrProviderId 选中的 ASR provider id（当前唯一实现为 `deepseek`）。
  *   [TranscribePipeline] 每次转写现调 `asrProviderFactory` 建 provider，并校验返回的 `id` 与这里一致；
  *   工厂抛异常或 id 不一致都会直接失败，不白跑提取。
  * @param chunkTargetMs 分块目标时长（毫秒）。默认 120_000 是 task-16 契约值；实际装配时
- *   请按 provider 调整：DeepSeek 云端建议 110_000 / overlap 2_000，本地 SenseVoice 单块上限 30s 建议 30_000 / overlap 0。
+ *   请按 provider 调整：DeepSeek 云端建议 110_000 / overlap 2_000。
  * @param overlapMs 相邻块重叠时长（毫秒）。> 0 时重叠区里的短段在组装阶段按规则去重
  *   （见 [TranscribePipeline] 类注释）。
  * @param language 转写语言标签，原样写进 `Transcript.language`（可为 null，不做猜测）。

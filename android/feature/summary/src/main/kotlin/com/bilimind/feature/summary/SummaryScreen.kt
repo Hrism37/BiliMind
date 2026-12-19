@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -49,13 +49,14 @@ import com.bilimind.core.common.repo.SummaryStage
 import com.bilimind.core.ui.component.EmptyState
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.HairlineDivider
-import com.bilimind.core.ui.component.ReaderParagraph
+import com.bilimind.core.ui.component.MarkdownText
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.TopBar
+import com.bilimind.feature.chat.ChatPanel
+import com.bilimind.feature.chat.ChatViewModel
 import com.bilimind.core.ui.theme.IconSize
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
-import com.bilimind.core.ui.theme.ReaderTokens
 import com.bilimind.core.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -75,6 +76,9 @@ import kotlin.math.roundToInt
  * @param modifier 作用于页面根布局
  * @param bvid 可选：要加载的视频 bvid
  * @param partId 可选：分 P 的 cid；`0L` 表示交给仓库取默认分 P
+ * @param chatViewModel 可选：同一对话的 ViewModel；非空时「继续对话」在总结页内展开聊天面板
+ *   （复用同一 bvid 的历史会话），为空时仍走 [onOpenChat] 兼容旧调用方
+ * @param sessionId 可选：指定会话 id；`0L` 表示自动复用该视频已有会话
  */
 @Composable
 fun SummaryRoute(
@@ -85,6 +89,8 @@ fun SummaryRoute(
     modifier: Modifier = Modifier,
     bvid: String? = null,
     partId: Long = 0L,
+    chatViewModel: ChatViewModel? = null,
+    sessionId: Long = 0L,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val videoTitle by viewModel.videoTitle.collectAsStateWithLifecycle()
@@ -94,6 +100,24 @@ fun SummaryRoute(
         if (!bvid.isNullOrBlank()) {
             viewModel.loadExisting(bvid, partId)
         }
+    }
+
+    // 只有拿到 ChatViewModel 才启用「页内展开聊天面板」；否则保留 onOpenChat 旧路径。
+    val chatPanel: (@Composable (Modifier) -> Unit)? = if (chatViewModel != null) {
+        val chatVm = chatViewModel
+        val panel: @Composable (Modifier) -> Unit = { panelModifier ->
+            ChatPanel(
+                viewModel = chatVm,
+                modifier = panelModifier,
+                bvid = bvid,
+                sessionId = sessionId,
+                // 键盘 insets 由 SummaryScreen 根布局统一消费，聊天面板不要重复加 padding。
+                applyImePadding = false,
+            )
+        }
+        panel
+    } else {
+        null
     }
 
     SummaryScreen(
@@ -109,6 +133,7 @@ fun SummaryRoute(
         onGoPrepare = onGoPrepare,
         videoTitle = videoTitle,
         modifier = modifier,
+        chatPanel = chatPanel,
     )
 }
 
@@ -116,7 +141,7 @@ fun SummaryRoute(
  * AI 总结页的纯展示层（五态：空态 / 生成中 / 流式输出 / 已完成 / 失败）。
  *
  * 排版决策：**不用聊天气泡**。完成态是文章式布局——视频标题用 `headlineMedium`，
- * 正文走 `ReadingColumn` + `ReaderParagraph`，元信息压到 `bodySmall` + 三级文字色；
+ * 正文走 `ReadingColumn` + `MarkdownText`（core:ui 的轻量 Markdown 渲染），元信息压到 `bodySmall` + 三级文字色；
  * 章节来自 `parseSections(doc.sectionsJson)`，解析结果为空（JSON 为空/损坏/非数组）时
  * 回退为渲染 `doc.content`，任何情况下都不因 sectionsJson 坏掉而整页报错。
  * 为什么不用气泡：总结是长文阅读任务，气泡会把长段落切碎并浪费左右留白；文章式排版更适合回看。
@@ -130,6 +155,8 @@ fun SummaryRoute(
  * @param onOpenChat 完成态底部「继续对话」入口
  * @param videoTitle 视频标题（`SummaryDoc` 不带标题，所以由外部传入）
  * @param modifier 根布局修饰符
+ * @param chatPanel 可选：页内展开的聊天面板（由 SummaryRoute 用同一 ChatViewModel 构造）；
+ *   非空时「继续对话」展开面板、自动加载历史，不跳转新页面；为空时走 [onOpenChat]
  */
 @Composable
 fun SummaryScreen(
@@ -143,6 +170,7 @@ fun SummaryScreen(
     onGoPrepare: () -> Unit = {},
     videoTitle: String = "",
     modifier: Modifier = Modifier,
+    chatPanel: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val extra = LocalBiliMindExtra.current
     val context = LocalContext.current
@@ -195,7 +223,10 @@ fun SummaryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            // 总结页内展开聊天面板时，键盘弹起统一压缩整页（摘要 + 对话区），
+            // 避免聊天面板自己再加一份 IME padding 后把列表挤没。
+            .imePadding(),
     ) {
         TopBar(
             title = "AI 总结",
@@ -266,7 +297,7 @@ fun SummaryScreen(
                     SelectionContainer {
                         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             ReadingColumn(modifier = Modifier.padding(vertical = Space.xl)) {
-                                SummaryBody(text = state.text)
+                                MarkdownText(text = state.text)
                             }
                         }
                     }
@@ -278,6 +309,7 @@ fun SummaryScreen(
                         videoTitle = videoTitle,
                         onOpenChat = onOpenChat,
                         modifier = Modifier.fillMaxSize(),
+                        chatPanel = chatPanel,
                     )
                 }
 
@@ -363,6 +395,7 @@ private fun stageLabel(stage: SummaryStage): String = when (stage) {
  * @param doc 已落库/已生成的总结文档
  * @param videoTitle 视频标题；为空时退回通用标题
  * @param onOpenChat 「继续对话」回调
+ * @param chatPanel 可选：页内聊天面板；非空时点击「继续对话」展开，不调用 [onOpenChat]
  */
 @Composable
 private fun DoneContent(
@@ -370,50 +403,102 @@ private fun DoneContent(
     videoTitle: String,
     onOpenChat: () -> Unit,
     modifier: Modifier = Modifier,
+    chatPanel: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val extra = LocalBiliMindExtra.current
     // 容错解析：sectionsJson 为空/非法/非数组都返回 emptyList，下面回退到 doc.content。
     // 用 remember 按 sectionsJson 记忆，重组时不重复解析。
     val sections = remember(doc.sectionsJson) { parseSections(doc.sectionsJson) }
+    // 默认收起：不打扰「读总结」的主任务；点击「继续对话」后才组合聊天面板并触发历史加载。
+    var chatExpanded by remember { mutableStateOf(false) }
+    val summaryScrollState = rememberScrollState()
 
-    SelectionContainer {
-        Column(modifier = modifier.verticalScroll(rememberScrollState())) {
-            ReadingColumn(modifier = Modifier.padding(top = Space.xl, bottom = Space.xxl)) {
-                Text(
-                    text = videoTitle.ifBlank { "总结" },
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = extra.textPrimary,
-                )
-                Spacer(Modifier.height(Space.lg))
-                HairlineDivider()
-                Spacer(Modifier.height(Space.xl))
+    // 禁止嵌套滚动：外层不用 verticalScroll 包住 LazyColumn，而是「摘要区 Box(weight) 内自己滚动
+    // + 聊天面板 Box(weight) 内自己的 LazyColumn」并列，各自有界高度，展开后两者都能滚动。
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(if (chatExpanded && chatPanel != null) 0.42f else 1f)
+                .fillMaxWidth(),
+        ) {
+            SelectionContainer {
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(summaryScrollState)) {
+                    ReadingColumn(modifier = Modifier.padding(top = Space.xl, bottom = Space.xxl)) {
+                        Text(
+                            text = videoTitle.ifBlank { "总结" },
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = extra.textPrimary,
+                        )
+                        Spacer(Modifier.height(Space.lg))
+                        HairlineDivider()
+                        Spacer(Modifier.height(Space.xl))
 
-                if (sections.isEmpty()) {
-                    // sectionsJson 坏了也要能读：只展示原始正文，不让整页报错。
-                    SummaryBody(text = doc.content)
-                } else {
-                    sections.forEachIndexed { index, section ->
-                        if (index > 0) Spacer(Modifier.height(Space.xl))
-                        SectionBlock(section = section)
+                        if (sections.isEmpty()) {
+                            // sectionsJson 坏了也要能读：只展示原始正文，不让整页报错。
+                            MarkdownText(text = doc.content)
+                        } else {
+                            sections.forEachIndexed { index, section ->
+                                if (index > 0) Spacer(Modifier.height(Space.xl))
+                                SectionBlock(section = section)
+                            }
+                        }
+
+                        Spacer(Modifier.height(Space.xxl))
+                        HairlineDivider()
+                        Spacer(Modifier.height(Space.md))
+                        MetaLine(doc = doc)
+                        Spacer(Modifier.height(Space.lg))
+                        if (!(chatExpanded && chatPanel != null)) {
+                            TextButton(
+                                onClick = {
+                                    if (chatPanel != null) {
+                                        chatExpanded = true
+                                    } else {
+                                        // 兼容旧调用：没注入 ChatViewModel 时仍交给导航回调处理。
+                                        onOpenChat()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = Space.xs),
+                            ) {
+                                Text(
+                                    text = "继续对话",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
                 }
+            }
+        }
 
-                Spacer(Modifier.height(Space.xxl))
-                HairlineDivider()
-                Spacer(Modifier.height(Space.md))
-                MetaLine(doc = doc)
-                Spacer(Modifier.height(Space.lg))
+        // 页内聊天面板：只在展开且由 Route 注入了 ChatViewModel 时组合（组合即触发 loadHistory）。
+        if (chatExpanded && chatPanel != null) {
+            HairlineDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Space.lg, vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "接着总结继续问",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extra.textSecondary,
+                )
                 TextButton(
-                    onClick = onOpenChat,
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = Space.xs),
+                    onClick = { chatExpanded = false },
+                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
                 ) {
                     Text(
-                        text = "继续对话",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = "收起对话",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = extra.textSecondary,
                     )
                 }
             }
+            chatPanel(Modifier.weight(0.58f).fillMaxWidth())
         }
     }
 }
@@ -454,7 +539,7 @@ private fun SectionBlock(section: SummarySection, modifier: Modifier = Modifier)
         if (expanded) {
             Spacer(Modifier.height(Space.xs))
             if (section.content.isNotBlank()) {
-                SummaryBody(text = section.content)
+                MarkdownText(text = section.content)
             }
         }
     }
@@ -485,81 +570,6 @@ private fun transcriptSourceLabel(source: TranscriptSource): String = when (sour
     TranscriptSource.BILIBILI_SUBTITLE -> "来自B站字幕"
     TranscriptSource.LOCAL_ASR -> "本地语音识别"
     TranscriptSource.CLOUD_ASR -> "云端语音识别"
-}
-
-/**
- * 轻量 Markdown 行渲染器：只认 `#/##/###` 标题、`-` / `*` 列表和普通段落，其余原样当正文。
- *
- * 用途：① 流式输出阶段的实时预览；② Done 态 sectionsJson 解析失败时的回退渲染。
- * 为什么不用完整 Markdown 库：总结由固定提示词产出、结构受控；只为两种场景引第三方解析器不划算，
- * 且完整解析器遇到半截流式文本可能引入异常。这里每一行独立渲染，任何输入都不会抛异常。
- */
-@Composable
-private fun SummaryBody(text: String, modifier: Modifier = Modifier) {
-    val extra = LocalBiliMindExtra.current
-    Column(modifier = modifier.fillMaxWidth()) {
-        text.lineSequence().forEach { rawLine ->
-            val line = rawLine.trimEnd()
-            when {
-                line.isBlank() -> Spacer(Modifier.height(ReaderTokens.paragraphGap))
-
-                line.startsWith("### ") -> {
-                    Text(
-                        text = line.removePrefix("### ").trim(),
-                        modifier = Modifier.padding(top = Space.sm, bottom = Space.xs),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = extra.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                line.startsWith("## ") -> {
-                    Text(
-                        text = line.removePrefix("## ").trim(),
-                        modifier = Modifier.padding(top = Space.sm, bottom = Space.xs),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = extra.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                line.startsWith("# ") -> {
-                    Text(
-                        text = line.removePrefix("# ").trim(),
-                        modifier = Modifier.padding(top = Space.sm, bottom = Space.xs),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = extra.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                line.startsWith("- ") || line.startsWith("* ") -> {
-                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = Space.xs)) {
-                        Text(
-                            text = "·",
-                            modifier = Modifier.width(16.dp),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = ReaderTokens.bodySize,
-                                lineHeight = ReaderTokens.bodyLineHeight,
-                            ),
-                            color = extra.textSecondary,
-                        )
-                        ReaderParagraph(
-                            text = line.removePrefix("- ").removePrefix("* ").trim(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                else -> {
-                    ReaderParagraph(
-                        text = line.trim(),
-                        modifier = Modifier.padding(bottom = Space.xs),
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** 复制总结全文到系统剪贴板；剪贴板服务不可用时给出可见反馈而不是静默失败。 */

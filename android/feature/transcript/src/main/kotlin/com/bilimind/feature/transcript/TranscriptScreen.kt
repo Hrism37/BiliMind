@@ -221,12 +221,17 @@ fun TranscriptScreen(
             title = state.title.ifBlank { "转写" },
             onBack = onBack,
             actions = {
+                val adaptive = LocalAdaptiveSizes.current
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(adaptive.touchTarget),
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.MoreVert,
                             contentDescription = "更多操作",
                             tint = extra.textPrimary,
+                            modifier = Modifier.size(adaptive.icon),
                         )
                     }
                     TranscriptMoreMenu(
@@ -783,7 +788,7 @@ private fun BottomToolbar(
     val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
     val expanded = rememberIsExpandedLayout()
-    val toolbarPadding = if (expanded) Layout.tabletGutter else Space.sm
+    val toolbarPadding = adaptive.screenGutter
     val currentPreset = ReaderDisplay.nearestPreset(lineHeightScale)
     val canShrink = fontScale > ReaderDisplay.MIN_FONT_SCALE + 0.001f
     val canGrow = fontScale < ReaderDisplay.MAX_FONT_SCALE - 0.001f
@@ -797,7 +802,7 @@ private fun BottomToolbar(
     ) {
         Row(
             modifier = Modifier
-                .widthIn(max = Layout.maxContentWidth)
+                .widthIn(max = adaptive.contentMaxWidth)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -836,12 +841,15 @@ private fun BottomToolbar(
                 )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onSearchClick, modifier = Modifier.size(40.dp)) {
+            IconButton(
+                onClick = onSearchClick,
+                modifier = Modifier.size(adaptive.touchTarget),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = "搜索转写内容",
                     tint = extra.textSecondary,
-                    modifier = Modifier.size(IconSize.lg),
+                    modifier = Modifier.size(adaptive.icon),
                 )
             }
         }

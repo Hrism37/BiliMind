@@ -203,10 +203,11 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Layout.phoneGutter, vertical = Space.xxl),
+            .padding(horizontal = adaptive.screenGutter, vertical = Space.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
@@ -268,7 +269,9 @@ fun ReadingColumn(
     horizontalGutter: Dp = Layout.phoneGutter,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val gutter = if (rememberIsExpandedLayout()) Layout.tabletGutter else horizontalGutter
+    val adaptive = LocalAdaptiveSizes.current
+    val gutter = if (horizontalGutter == Layout.phoneGutter) adaptive.screenGutter else horizontalGutter
+    val effectiveMaxWidth = if (maxWidth == Layout.maxContentWidth) adaptive.contentMaxWidth else maxWidth
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -276,7 +279,7 @@ fun ReadingColumn(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = maxWidth)
+                .widthIn(max = effectiveMaxWidth)
                 .fillMaxWidth()
                 .align(Alignment.TopCenter),
             content = content,
@@ -334,7 +337,7 @@ fun SearchField(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = null,
                 tint = extra.textSecondary,
-                modifier = Modifier.size(IconSize.md),
+                modifier = Modifier.size(LocalAdaptiveSizes.current.icon),
             )
         },
         trailingIcon = trailing,
@@ -389,11 +392,12 @@ fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(adaptive.touchTarget)) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "返回",
                         tint = extra.textPrimary,
+                        modifier = Modifier.size(adaptive.icon),
                     )
                 }
             }

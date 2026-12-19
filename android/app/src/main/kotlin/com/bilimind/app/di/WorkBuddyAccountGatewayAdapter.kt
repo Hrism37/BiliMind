@@ -6,6 +6,7 @@ import com.bilimind.core.common.repo.WorkBuddyAccount
 import com.bilimind.core.common.repo.WorkBuddyAccountGateway
 import com.bilimind.core.common.repo.WorkBuddyLoginPollResult
 import com.bilimind.core.common.repo.WorkBuddyLoginPrompt
+import com.bilimind.core.common.repo.WorkBuddyModelSyncResult
 import com.bilimind.core.common.result.AppResult
 import com.bilimind.data.llm.workbuddy.WorkBuddyAuth
 import com.bilimind.data.llm.workbuddy.WbCredential
@@ -22,6 +23,7 @@ import com.bilimind.data.llm.workbuddy.WbCredential
  */
 class WorkBuddyAccountGatewayAdapter(
     private val auth: WorkBuddyAuth,
+    private val modelSyncer: WorkBuddyModelSyncer? = null,
 ) : WorkBuddyAccountGateway {
 
     override suspend fun loadAccount(): AppResult<WorkBuddyAccount> =
@@ -76,6 +78,15 @@ class WorkBuddyAccountGatewayAdapter(
         }
 
     override suspend fun logout(): AppResult<Unit> = auth.logout()
+
+    override suspend fun syncModels(): AppResult<WorkBuddyModelSyncResult> =
+        modelSyncer?.sync() ?: AppResult.Failure(
+            AppError(
+                code = ErrorCode.PROVIDER_UNSUPPORTED,
+                message = "当前版本未接入 WorkBuddy 模型同步",
+                retryable = false,
+            ),
+        )
 
     /**
      * 把凭证翻成不含 token 的概览。

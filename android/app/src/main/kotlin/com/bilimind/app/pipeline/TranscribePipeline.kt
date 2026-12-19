@@ -31,9 +31,9 @@ import kotlinx.coroutines.flow.takeWhile
  *
  * ### 时间戳口径（防幻觉红线）
  * - `UNKNOWN` 段：`startTime`/`endTime` 强制为 null，哪怕上游误填了数字也不采信。
- * - `SENTENCE_LEVEL` 段：只有拿到真实的块内起止时间才保留句级标签。两个现有 provider 的
- *   `recognize()` 都已经把 chunk 偏移加进了 `AsrTimedSegment`（SenseVoice 传 `offsetMs=chunk.startMs`，
- *   DeepSeek 直接给 chunk 边界），所以这里用 [toGlobalTimeRange] 先判断一段的起止时间是「已是全局绝对」
+ * - `SENTENCE_LEVEL` 段：只有拿到真实的块内起止时间才保留句级标签。现有云端 DeepSeek provider 的
+ *   `recognize()` 已经直接给出 chunk 边界作为全局时间，但接口契约也允许未来 provider 给块内相对时间，
+ *   所以这里用 [toGlobalTimeRange] 先判断一段的起止时间是「已是全局绝对」
  *   还是「块内相对」，是相对才加 `chunk.startMs`，避免重复叠加；判断不了/越界的一律降级，
  *   绝不拿块边界冒充句级。
  * - `CHUNK_LEVEL` 段：只有块边界可信，允许用 `chunk.startMs..chunk.endMs`；边界本身非法时为 UNKNOWN/null。
@@ -224,10 +224,9 @@ class TranscribePipeline(
     /**
      * 建 provider 并校验返回的 id 与请求一致。
      *
-     * 为什么不只信工厂：`AppGraph.createAsrProvider` 把非 `deepseek` 的 id 都当成本地引擎
-     * （`AsrProviderFactory.createForProviderId`），用户选了不存在的 provider 时会悄悄跑 SenseVoice。
-     * 这里校验 `provider.id == request.asrProviderId`，不一致就报 PROVIDER_UNSUPPORTED，
-     * 不把 A 引擎的结果写在 B 引擎名下。
+     * 为什么不只信工厂：`AppGraph.createAsrProvider` 目前只有云端 DeepSeek 一个实现，
+     * 对任意 provider id 都返回 `DeepSeekAsrProvider`。这里校验 `provider.id == request.asrProviderId`，
+     * 不一致就报 PROVIDER_UNSUPPORTED，不把 A 引擎的结果写在 B 引擎名下。
      */
     private suspend fun createProvider(
         collector: SendChannel<TranscribeEvent>,
@@ -390,21 +389,15 @@ class TranscribePipeline(
     )
 
     companion object {
-        /** 本地 SenseVoice 的 provider id，与 `data:asr` 的 `SenseVoiceProvider.PROVIDER_ID` 保持一致。 */
-        const val PROVIDER_ID_SENSEVOICE_LOCAL: String = "sensevoice_local"
-
         /** 云端 DeepSeek ASR 的 provider id，与 `data:asr` 的 `DeepSeekAsrProvider.PROVIDER_ID` 保持一致。 */
         const val PROVIDER_ID_DEEPSEEK: String = "deepseek"
 
         /**
          * 写进 `TranscriptSegment.model` 的模型标签。
          *
-         * 现有 ASR 调用不按这个字段路由（provider 自己决定模型/权重文件），它只是落库展示用的稳定标签；
+         * 现有 ASR 调用不按这个字段路由（provider 自己决定模型），它只是落库展示用的稳定标签；
          * 未登记的 provider 在 [defaultModelLabelFor] 里退回 providerId 本身。
          */
-        const val MODEL_LABEL_SENSEVOICE: String = "sensevoice-small"
-
-        /** 云端 DeepSeek ASR 的模型标签（同上，仅展示/落库用）。 */
         const val MODEL_LABEL_DEEPSEEK: String = "deepseek-asr"
     }
 }
@@ -499,7 +492,6 @@ internal fun buildSegmentId(bvid: String, partId: Long, orderIndex: Int): String
  * 未登记的 provider 退回 providerId 本身：不知道真实模型名时，不编一个看起来像模型名的假名字。
  */
 internal fun defaultModelLabelFor(providerId: String): String = when (providerId) {
-    TranscribePipeline.PROVIDER_ID_SENSEVOICE_LOCAL -> TranscribePipeline.MODEL_LABEL_SENSEVOICE
     TranscribePipeline.PROVIDER_ID_DEEPSEEK -> TranscribePipeline.MODEL_LABEL_DEEPSEEK
     else -> providerId
 }
@@ -507,25 +499,17 @@ internal fun defaultModelLabelFor(providerId: String): String = when (providerId
 /**
  * provider id → `Transcript.source`。
  *
- * `TranscriptSource` 只有 BILIBILI_SUBTITLE / LOCAL_ASR / CLOUD_ASR 三项（不新增枚举）：
- * 本地 SenseVoice 记 LOCAL_ASR，DeepSeek 记 CLOUD_ASR。未登记的 provider 按 id 里是否含 `local`
- * 兜底判断；未来新增本地 provider 如果 id 不含 local，需要在这里显式登记。
+ * 本地 SenseVoice 已移除，唯一的 ASR 链路是云端服务，所以一律落 `CLOUD_ASR`。
+ * `TranscriptSource.LOCAL_ASR` 枚举仍保留，仅用于兼容历史数据库里已存在的本地转写记录。
  */
-internal fun transcriptSourceFor(providerId: String): TranscriptSource = when (providerId) {
-    TranscribePipeline.PROVIDER_ID_SENSEVOICE_LOCAL -> TranscriptSource.LOCAL_ASR
-    TranscribePipeline.PROVIDER_ID_DEEPSEEK -> TranscriptSource.CLOUD_ASR
-    else -> if (providerId.contains("local", ignoreCase = true)) {
-        TranscriptSource.LOCAL_ASR
-    } else {
-        TranscriptSource.CLOUD_ASR
-    }
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun transcriptSourceFor(providerId: String): TranscriptSource = TranscriptSource.CLOUD_ASR
 
 /**
  * token 尾部溢出容差。
  *
- * SenseVoice 的 token 结束时间是 `start + 60ms`，块末尾的 token 可能比 chunk.endMs 多出几十毫秒；
- * 块时长按帧数取整也会有 <1ms 的误差。给 1s 容差既能接住这种溢出（避免把合法的句级段降成 UNKNOWN），
+ * 分块边界取整与 provider 的句末时间戳可能比 chunk.endMs 多出几十毫秒；
+ * 给 1s 容差既能接住这种溢出（避免把合法的句级段降成 UNKNOWN），
  * 又不会大到把块内相对时间误判成全局绝对时间（见 [toGlobalTimeRange] 的判定顺序）。
  */
 private const val TIMESTAMP_OVERSHOOT_TOLERANCE_MS = 1_000L
@@ -533,8 +517,8 @@ private const val TIMESTAMP_OVERSHOOT_TOLERANCE_MS = 1_000L
 /**
  * 把一段原始起止时间换算到音频全局时间轴。返回 `(startMs, endMs)`，无法可靠换算时返回 null。
  *
- * 两个现有 provider 的 `AsrTimedSegment` 都是**全局绝对时间**（SenseVoice 由 bridge 加 `offsetMs`，
- * DeepSeek 直接用 chunk 边界），但接口 KDoc 与任务描述里也允许未来 provider 给「块内相对时间（0..块时长）」。
+ * 云端 DeepSeek provider 的 `AsrTimedSegment` 都是**全局绝对时间**（直接用 chunk 边界），
+ * 但接口 KDoc 与任务描述里也允许未来 provider 给「块内相对时间（0..块时长）」。
  * 为了两种口径都不重复叠加、也不漏加，用**整段**（start 与 end 一起）判定，而不是逐点判定：
  * 1. start 落在 `[chunk.startMs, chunk.endMs]` 且 end 落在 `[chunk.startMs, chunk.endMs + 容差]`
  *    → 视为已是全局时间（end 越界部分钳到 chunk.endMs，不把时间带到块外）。

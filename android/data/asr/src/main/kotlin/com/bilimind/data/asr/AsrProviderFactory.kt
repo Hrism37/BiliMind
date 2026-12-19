@@ -6,57 +6,32 @@ import com.bilimind.core.network.HttpClientFactory
 /**
  * ASR Provider 工厂。
  *
- * ## 引擎选择
- * 直接使用 [AsrConfig.effectiveEngine]，不在这里重复判断低内存：低内存自动降级
- * （本地 → 云端）只在那一处定义，避免两处规则漂移导致「设置显示本地、实际走云端」却没有说明。
+ * 本地 SenseVoice 引擎已移除，当前唯一可用的语音识别链路是云端 DeepSeek ASR
+ * （[DeepSeekAsrProvider]）。工厂保留两个入口，供 `:app` 装配层按 provider id 建实例。
  *
- * ## `bridge == null` 时的行为
- * 选到本地引擎但没传 bridge 时，仍然返回 [SenseVoiceProvider]（bridge 为空），
- * 它的 `prepare`/`recognize` 会给出「本地语音识别组件未集成」的明确 Failure。
- * 为什么不自动 fallback 到云端、也不自动 new `SenseVoiceBridgeReflective()`：
- * - 静默切云端会让用户以为本地引擎在跑，直到账单出来才发现；
- * - 自动 new 反射桥接会把「AAR 是否集成」这个装配决定藏进工厂，单测与排查都难受。
- * 所以由 `:app` 装配层显式决定是否传 `SenseVoiceBridgeReflective()`。
- *
- * @param config ASR 配置。
- * @param bridge 本地推理桥接；已集成 sherpa-onnx AAR 时由装配层传 `SenseVoiceBridgeReflective()`。
- * @param http 云端 HTTP 客户端工厂；null 时云端 provider 使用 [HttpClientFactory.generic]。
+ * @param config 云端 ASR 配置（Key / endpoint / 超时）。
+ * @param http 云端 HTTP 客户端工厂；null 时使用 [HttpClientFactory.generic]。
  * @return 严格匹配 [AsrProvider] 的实例；若调用方需要分段级时间，可 `as? DetailedAsrProvider`。
  */
 object AsrProviderFactory {
 
     fun create(
         config: AsrConfig,
-        bridge: SenseVoiceBridge? = null,
         http: HttpClientFactory? = null,
-    ): AsrProvider = when (config.effectiveEngine) {
-        AsrEngine.LOCAL_SENSE_VOICE -> SenseVoiceProvider(config = config, bridge = bridge)
-        AsrEngine.CLOUD_DEEPSEEK -> DeepSeekAsrProvider(config = config, http = http)
-    }
+    ): AsrProvider = DeepSeekAsrProvider(config = config, http = http)
 
     /**
      * 按设置页的 provider id 创建实例（`:app` 每次转写前调用）。
      *
-     * 设置页只会在 `"deepseek"` 与 `"sensevoice_local"` 之间选择
-     * （见 `SettingsScreen.kt:449-452`）。映射规则：
-     * - `"deepseek"` → `AsrEngine.CLOUD_DEEPSEEK`（即使 config.engine 是 LOCAL，用户显式选了云端就以用户为准）；
-     * - 其余（含 `"sensevoice_local"` 与未知 id）→ 保持 `config.engine`，从而**不覆盖低内存自动降级**：
-     *   若 config.engine=LOCAL 且设备低内存，`effectiveEngine` 仍会落到 CLOUD；
-     *   未知 id 走 fallback 时也沿用调用方传入的 engine，避免工厂替调用方做未经说明的选择。
+     * 当前只有云端 DeepSeek 一个实现，任何 id 都返回 [DeepSeekAsrProvider]；
+     * 调用方（转写管线）会校验 `provider.id == 请求的 providerId`，不一致时给出
+     * 「语音识别服务不可用，请在设置中重新选择」的可读错误，而不是悄悄换引擎。
      *
      * 注意：config 里的 `cloudApiKey` 必须是本次调用前现读的 Key——provider 构造时不会再去读密钥存储。
      */
     fun createForProviderId(
         providerId: String,
         config: AsrConfig,
-        bridge: SenseVoiceBridge? = null,
         http: HttpClientFactory? = null,
-    ): AsrProvider {
-        val resolvedConfig = if (providerId == DeepSeekAsrProvider.PROVIDER_ID) {
-            config.copy(engine = AsrEngine.CLOUD_DEEPSEEK)
-        } else {
-            config
-        }
-        return create(resolvedConfig, bridge = bridge, http = http)
-    }
+    ): AsrProvider = create(config = config, http = http)
 }

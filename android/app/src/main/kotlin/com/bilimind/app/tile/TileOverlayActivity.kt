@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,8 +56,9 @@ import kotlinx.coroutines.launch
  * - 透明 Activity 在用户点磁贴后获得焦点，能合法读一次剪贴板，也无需 SYSTEM_ALERT_WINDOW；
  * - 外观是带变曲率圆角的悬浮卡片，颜色跟随系统深浅色（BiliMindTheme(ThemeMode.SYSTEM)）。
  *
- * 流程：获得焦点 → 读一次剪贴板 → 展示「解析 / 仅转文字 / 否」。
- * 「解析」走 parse 路由（AI）；「仅转文字」先 resolve 得到 bvid/partId 再直接走 prepare 路由（TEXT_ONLY）。
+ * 流程：获得焦点 → 读一次剪贴板 → 展示「是 / 仅转文本 / 否」。
+ * 主操作横排（左「否」右「是」）：「是」走 parse 路由（AI），「否」关闭；
+ * 按钮下方小字「仅转文本」先 resolve 得到 bvid/partId 再直接走 prepare 路由（TEXT_ONLY）。
  * 导航由 [TileOverlayBridge] 发出请求，`BiliMindRoot` 收集后执行。
  */
 class TileOverlayActivity : ComponentActivity() {
@@ -218,22 +219,38 @@ private fun OverlayContent(
                     )
                 }
                 Spacer(Modifier.height(2.dp))
-                Button(
-                    onClick = { onAiParse(raw) },
-                    enabled = state !is OverlayState.Resolving,
+                // 主操作横排：左「否」右「是」（是 = 按 AI 模式解析链接）。
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = VariableCornerShape(14.dp),
-                ) { Text("解析") }
-                OutlinedButton(
-                    onClick = { onTextOnly(raw) },
-                    enabled = state !is OverlayState.Resolving,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = state !is OverlayState.Resolving,
+                    ) { Text("否") }
+                    Button(
+                        onClick = { onAiParse(raw) },
+                        enabled = state !is OverlayState.Resolving,
+                        shape = VariableCornerShape(14.dp),
+                    ) { Text("是") }
+                }
+                // 仅转文本：主操作按钮下方居中的小字入口（低权重，不抢「是」）。
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = VariableCornerShape(14.dp),
-                ) { Text(if (state is OverlayState.Resolving) "处理中…" else "仅转文字") }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("否") }
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TextButton(
+                        onClick = { onTextOnly(raw) },
+                        enabled = state !is OverlayState.Resolving,
+                    ) {
+                        Text(
+                            text = if (state is OverlayState.Resolving) "处理中…" else "仅转文本",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

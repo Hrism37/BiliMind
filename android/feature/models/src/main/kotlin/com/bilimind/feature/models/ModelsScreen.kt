@@ -109,9 +109,11 @@ fun ModelsScreen(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
-    val expanded = rememberIsExpandedLayout()
-    val gutter = if (expanded) Layout.tabletGutter else Layout.phoneGutter
-    val configured = state.providers.count { it.hasKey }
+    val adaptive = LocalAdaptiveSizes.current
+    val gutter = adaptive.screenGutter
+    // WorkBuddy 凭据在加密存储的 WorkBuddy 账号键下，不在 apiKey(id) 键下，
+    // hasKey 恒为 false；把它算进「已配置」才不会被误报成 0。
+    val configured = state.providers.count { it.hasKey || it.kind == ProviderKind.WORKBUDDY }
 
     // 正在探测的 provider：来自 ConnectionTestUi.Running 自带的 providerId。
     // 用它把「测试连接」按钮在该行显示成「探测中…」并禁掉其它行的测试按钮，
@@ -132,12 +134,13 @@ fun ModelsScreen(
             subtitle = if (state.providers.isEmpty()) {
                 null
             } else {
-                "共 " + state.providers.size + " 项 · 已配密钥 " + configured
+                "共 " + state.providers.size + " 项 · 已配置 " + configured
             },
             actions = {
                 // 添加入口放顶栏而不是列表末尾：列表可能很长，放末尾意味着要滑到底。
                 TextButton(
                     onClick = onAdd,
+                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
                     contentPadding = PaddingValues(horizontal = Space.sm),
                 ) {
                     Text(
@@ -202,7 +205,7 @@ fun ModelsScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .widthIn(max = Layout.maxContentWidth)
+                            .widthIn(max = adaptive.contentMaxWidth)
                             .fillMaxWidth(),
                         contentPadding = PaddingValues(
                             top = Space.xs,
@@ -308,10 +311,16 @@ private fun ProviderRow(
                 StatusPill(text = kindLabel(provider.kind), tone = PillTone.NEUTRAL)
                 // hasKey 是**唯一**的密钥状态来源：它来自密钥库现问，不是缓存。
                 // 界面只显示「有没有」，永远拿不到也不该拿到明文。
-                StatusPill(
-                    text = if (provider.hasKey) "已配置密钥" else "未配置密钥",
-                    tone = if (provider.hasKey) PillTone.SUCCESS else PillTone.WARNING,
-                )
+                // WorkBuddy 不用 apiKey 存储：凭据是账号授权 token，曾按 hasKey 显示
+                // 「未配置密钥」会误导用户以为还要填 Key，这里直接标明走账号授权。
+                if (provider.kind == ProviderKind.WORKBUDDY) {
+                    StatusPill(text = "账号授权", tone = PillTone.SUCCESS)
+                } else {
+                    StatusPill(
+                        text = if (provider.hasKey) "已配置密钥" else "未配置密钥",
+                        tone = if (provider.hasKey) PillTone.SUCCESS else PillTone.WARNING,
+                    )
+                }
                 // 默认标记各自独立：一个 provider 可以同时是两个默认。
                 // 用 ACCENT 而不是另造颜色，让「默认」成为整页唯一的强调信息。
                 if (provider.isDefaultForSummary) {
