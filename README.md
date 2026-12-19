@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.1，代码/测试基线 `39e75c9`）**：GitHub Actions 云编译通过（`assembleDebug assembleRelease` + `unit-tests`，**710 个 JVM 单测全绿**，见 [测试报告](docs/07-测试报告.md)），并已发布 **[v0.1.1](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.1)**（上一版 [v0.1.0](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0)）：release APK 2,388,747 字节（R8 混淆 + 资源压缩 + 项目密钥 v2 签名）与 debug APK 23,919,061 字节均可安装，详见 [v0.1.1 发布说明](docs/release-notes-v0.1.1.md)。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.1.1 变更**：补齐跨进程下载续传（`DownloadRepository.loadSpec` 从 `download_tasks` 读回入队时落库的 url / 脱敏 headers / 块数 / 并发，`DownloadEngine.resume` 在内存缓存未命中时回落；进程重启后点「继续」即可按 `.part` 续传），新增 2 个单测。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供）、下载页不能新建任务、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-39e75c9)。文档与工具收尾提交：`8a0ce93`（修复大文件上传）、`b94ebad`（v0.1.0 文档收尾）。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.2，代码/测试基线 `f4c9578`）**：GitHub Actions 云编译通过（`assembleDebug assembleRelease` + `unit-tests`，**719 个 JVM 单测全绿**，见 [测试报告](docs/07-测试报告.md)），APK 已存档到 `/sdcard/DSH/BiliMind/release/`：release APK 2,405,135 字节（R8 混淆 + 资源压缩 + 项目密钥 v2 签名）与 debug APK 23,919,065 字节均可安装，详见 [v0.1.2 发布说明](docs/release-notes-v0.1.2.md)。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.1.2 变更**：修复「音频下载完成后无法云端转写/总结」（准备任务改为应用级生命周期 `PrepareTaskManager`、失败不再误删已下载音频、DeepSeek 流式请求 Content-Type 修正为 application/json 消除 HTTP 415），总结页缺转写稿时给「开始转写并总结」主操作，下载页音频行给「去转写」入口；平板 ≥840dp 自适应左侧 `NavigationRail`，补充 heading 语义与 12sp 最小标签字号。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供）、下载页不能新建任务、全套链路未在真机验证。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -195,7 +195,7 @@ graph TD
 | Android Gradle Plugin | 8.13.2 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | JVM 目标 | 17（`sourceCompatibility` / `targetCompatibility` / `jvmTarget`） |
-| 应用版本 | `versionName = "0.1.0"`，`versionCode = 1`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
+| 应用版本 | `versionName = "0.1.2"`，`versionCode = 3`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
 | Jetpack Compose BOM | 2026.02.00（ui / foundation / material3 / icons） |
 | Navigation Compose | 2.9.5 |
 | Lifecycle | 2.10.0 |
