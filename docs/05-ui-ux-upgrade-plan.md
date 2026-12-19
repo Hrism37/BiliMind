@@ -4,7 +4,7 @@
 > 仅转文字阅读页、总结/对话页重排、Android Quick Settings 磁贴、手机/平板自适应。
 > 本文件是「现状审查 → 设计规范 → 实施切分」的唯一依据，**组件名与 Token 名以本文件为准**。
 >
-> **状态说明（2026-12-19，`430b2ad`）**：本文「一、现状审查」写于 `1a52b99` 之后，是历史快照；其中所列的页面重排/新建、路由、主题接入、Quick Settings 磁贴、解析模式、Token 与组件库，以及 P0 代码层缺口（OpenAI 兼容 provider、总结/对话引擎、ASR provider、ParserVideoRepository、AppGraph 装配）均已落地，BM25 检索也已装配为对话检索器；状态以 README 第 2 节与 `docs/07-测试报告.md` 为准。**仍未落地**：本地 SenseVoice 运行时/模型；首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施（设计稿保留）。
+> **状态说明（2026-12-19，v0.1.0 构建 `6e477d7`）**：本文「一、现状审查」写于 `1a52b99` 之后，是历史快照；其中所列的页面重排/新建、路由、主题接入、Quick Settings 磁贴、解析模式、Token 与组件库，以及 P0 代码层缺口（OpenAI 兼容 provider、总结/对话引擎、ASR provider、ParserVideoRepository、AppGraph 装配）均已落地，BM25 检索也已装配为对话检索器；v0.1.0 已发布（签名 release APK + debug APK，Apache-2.0，见 README 与 `docs/release-notes-v0.1.0.md`）；状态以 README 第 2 节与 `docs/07-测试报告.md` 为准。**仍未落地**：本地 SenseVoice 运行时/模型（本地模型下载/管理入口已按用户决定回退）；首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施（设计稿保留）。
 
 ---
 

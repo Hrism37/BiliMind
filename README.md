@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.0 debug，代码/测试基线 `430b2ad`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-430b2ad)。最新提交 `ae11b53` 按用户决定回退了曾短暂加入的「本地模型下载/管理」入口并同步文档，代码树与 `430b2ad` 一致（run `50424735735`：`assemble` 与 `unit-tests` 均通过，708 用例）。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.0，代码/测试基线 `6e477d7`）**：GitHub Actions 云编译通过（`assembleDebug assembleRelease` + `unit-tests`，708 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），并已发布 **[v0.1.0](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0)**：release APK 2,388,747 字节（R8 混淆 + 资源压缩 + 项目密钥 v2 签名）与 debug APK 23,902,677 字节均可安装。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供）、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-6e477d7)。文档与工具收尾提交 `8a0ce93`（修复大文件上传；`f32cd65` 为 release 文档提交）。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -351,8 +351,8 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 
 - CI 两个 job：`assemble`（debug + release APK，artifacts `bilimind-debug-apk` / `bilimind-release-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
-- 用例数（CI run `50419096498`，commit `430b2ad` 的 `unit-test-reports` 汇总）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
-- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `ae11b53`，run `50424735735`；代码树与 `430b2ad` 一致）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
+- 用例数（CI run `50428368689`，commit `6e477d7` 的 `unit-test-reports` 汇总；用例与 `430b2ad` 相同）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `6e477d7`，run `50428368689`；代码树与 `430b2ad` 一致，差异为 release 构建配置、LICENSE 与文档）。之后仅文档/工具提交（`f32cd65`、`998001f`、`8a0ce93`）不触发 CI。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
 - 未在 CI 验证、需真机手工验证的项目（完整步骤见 [测试报告](docs/07-测试报告.md) 第 2 节）：
   - B 站线上接口、WBI、字幕登录与风控（`-352`/412 等）；
   - 真实 `.m4s` 样本的 fMP4 demux、MediaCodec 解码、重采样与长音频切段；
@@ -418,15 +418,15 @@ BiliMind/
 
 ---
 
-## 12. 已知缺口（当前构建，截至 `430b2ad`）
+## 12. 已知缺口（当前构建，截至 `6e477d7`）
 
-> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50419096498`，708 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
+> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50428368689`，commit `6e477d7`，708 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
 
 ### 12.1 仍未打通 / 有明确限制的能力
 
 | 缺口 | 影响 | 相关位置 |
 |---|---|---|
-| SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（若 `autoFallbackToAsr` 开启则回退 DeepSeek 云端）；无模型下载/导入 UI | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
+| SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（`autoFallbackToAsr` 默认开启，会自动回退 DeepSeek 云端）；无模型下载/导入 UI（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供） | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
 | 下载页不能新建任务；跨进程续传缺直链 | 下载任务由转写流程创建；进程重启后任务被重置为暂停，点「继续」会如实提示重新添加（`DownloadRepository` 不保存 url/headers/spec） | `feature/download`、`data/download/DownloadEngine.kt`（`specCache`） |
 | 首页磁铁动画（已澄清为磁贴，不实施） | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现；用户已确认「磁铁就是磁贴」，设计稿中的磁铁动画不再实施 | `feature/home` |
 | 本地 ASR 模型分发义务 | 权重许可已核实（2026-12-19）：官方权重按 FunASR 模型开源协议 v1.1，分发时须署名来源与作者、保留模型名称；转换版条款另核。当前构建不打包/不分发权重 | `docs/licenses/`、`docs/06-许可证清单.md` |
