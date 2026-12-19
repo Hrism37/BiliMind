@@ -390,7 +390,7 @@ BiliMind/
 
 - **项目自身 LICENSE**：仓库目前**没有 `LICENSE` 文件**，默认保留所有权利；**建议发布前补上**（例如 Apache-2.0，或由所有者决定），并在 README 标明 SPDX 标识。
 - 第三方依赖以 Apache-2.0 为主；**JUnit 4 为 EPL-1.0**；具体版本、模块与许可证表见 **[docs/06-许可证清单.md](docs/06-许可证清单.md)**。
-- **SenseVoice 模型权重许可证已核实（2026-12-19）**：官方模型卡指向 FunASR 模型开源协议 v1.1（可自由使用/修改/分享，但 §2.2 要求署名来源与作者、保留模型名称；§3 为免责声明；维护者澄清遵守协议时允许商用官方权重）；SenseVoice 源码为 MIT；ModelScope 元数据标 Apache-2.0 与 HF 不一致；sherpa-onnx 作者转换版无独立许可文本，需另行核对。原文存档见 [docs/licenses/](./licenses/README.md)，详述见 `docs/06` 第 5 节与 `docs/02` R-05b。本仓库**不打包、不下载模型**；若后续分发官方或转换权重，须在「关于/开源许可」页显示署名、来源与许可。
+- **SenseVoice 模型权重许可证已核实（2026-12-19）**：官方模型卡指向 FunASR 模型开源协议 v1.1（可自由使用/修改/分享，但 §2.2 要求署名来源与作者、保留模型名称；§3 为免责声明；维护者澄清遵守协议时允许商用官方权重）；SenseVoice 源码为 MIT；ModelScope 元数据标 Apache-2.0 与 HF 不一致；sherpa-onnx 作者转换版无独立许可文本，需另行核对。原文存档见 [docs/licenses/](./docs/licenses/README.md)，详述见 `docs/06` 第 5 节与 `docs/02` R-05b。本仓库**不打包、不下载模型**；若后续分发官方或转换权重，须在「关于/开源许可」页显示署名、来源与许可。
 - 当前构建**没有**引入 sherpa-onnx / ONNX Runtime / FFmpeg 等第三方推理或媒体库；若后续引入，需补齐其许可证（sherpa-onnx 代码 Apache-2.0、ONNX Runtime MIT，需核实版本与 NOTICE）。
 - 自研算法（fMP4 demux、重采样、能量切段、WBI 签名、BM25、提示词等）来源见 `docs/06-许可证清单.md` 第 6 节；均基于公开规范/资料或自研实现。
 
