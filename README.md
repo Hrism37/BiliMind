@@ -302,10 +302,11 @@ adb install -r bilimind-release-0.1.1.apk
   - 默认模型取 `agents[cli].models`（剔除别名），不硬编码模型 ID；`maxOutputTokens` 默认 8192、超时 180s
 - **不是官方开放平台 API**：这是腾讯 WorkBuddy 客户端（CodeBuddy 体系）的私有网关协议，不是官方开放平台提供的第三方应用 API；存在账号被风控、接口随时变更、合规风险（`docs/02` R-01：没有「移动应用」类第三方应用资质）。因此不建议将 WorkBuddy 作为默认或唯一模型提供方；DeepSeek / OpenAI 兼容 provider 是主线。
 - **认证与存储**：`WorkBuddyAuth` 完成 OAuth state → WebView 登录授权 → 轮询 token，refresh token 可能轮换并写回；accessToken / refreshToken / domain / expiresAt / uid / nickname 存 AndroidKeyStore 加密的 SecretStore（key 前缀 `workbuddy.cn.*`）。
-- **当前接线状态（诚实说明）**：
+- **当前接线状态（2026-12-19 更新）**：
   - `WorkBuddyAiProvider`、`WorkBuddyAuth`、`WorkBuddyCatalog` 已在 `data:llm` 实现，并在 `AppGraph` 注册为 `aiProviders["workbuddy"]`；协议层单测存在。
-  - 但**全仓没有任何 UI / ViewModel 调用 OAuth 登录**；模型编辑页只提供通用「API Key」字段（存 `provider.<id>.api_key`），而 WorkBuddy provider 读取的是 `workbuddy.cn.access_token` 等键，**两者未绑定**。
-  - 因此当前构建里 WorkBuddy 无法完成授权、也无法真正发出对话；需要 lead 决定是否补齐登录 UI 与令牌绑定，以及是否因合规风险降级。
+  - 登录入口已接入「设置 → WorkBuddy 账号」：`SettingsViewModel` 调用 `WorkBuddyAuth` 完成 state → 打开 `authUrl`（WebView/Custom Tab）→ 轮询 token → 刷新/退出；令牌写入 AndroidKeyStore 加密的 SecretStore（`workbuddy.cn.access_token` 等键），`WorkBuddyAiProvider` 直接读取同一套键。
+  - 模型编辑页仍以通用「API Key」字段服务 DeepSeek / 自定义 OpenAI 兼容服务；WorkBuddy 无需填写 API Key（目录由 `WorkBuddyCatalog` 拉取）。
+  - **用户决策（2026-12-19）**：WorkBuddy 保持非官方接入即可，不追求官方开放平台接口；继续保留非官方协议实现与风险提示。
 - **能力边界**：作为统一 `AiProvider` 提供流式与非流式调用，不消费积分；模型目录、错误码映射、账号资料以 `docs/04-workbuddy-protocol.md` 为准。请勿把它当作稳定能力承诺。
 
 ---
@@ -432,7 +433,7 @@ BiliMind/
 | 首页磁铁动画（已澄清为磁贴，不实施） | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现；用户已确认「磁铁就是磁贴」，设计稿中的磁铁动画不再实施 | `feature/home` |
 | 本地 ASR 模型分发义务 | 权重许可已核实（2026-12-19）：官方权重按 FunASR 模型开源协议 v1.1，分发时须署名来源与作者、保留模型名称；转换版条款另核。当前构建不打包/不分发权重 | `docs/licenses/`、`docs/06-许可证清单.md` |
 | 全链路未在真机验证 | Android 系统 API、真实网络/风控、真实媒体样本、真实模型只能「编译 + JVM 单测通过」，不等于功能已验证 | `docs/07-测试报告.md` §2 |
-| WorkBuddy 非官方协议 | 已可 OAuth 登录，但属非官方客户端协议，有账号风控 / 合规风险，接口可能变更 | `docs/04-workbuddy-protocol.md` |
+| WorkBuddy 非官方协议 | 已可 OAuth 登录（设置 → WorkBuddy 账号），但属非官方客户端协议，有账号风控 / 合规风险，接口可能变更；**用户 2026-12-19 确认保持非官方接入即可** | `docs/04-workbuddy-protocol.md` |
 
 ### 12.2 文档与代码不一致提示
 
