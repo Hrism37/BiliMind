@@ -3,6 +3,8 @@
 > 对应需求：Editorial Minimalism 编辑式极简设计系统、首页与解析流程重排、
 > 仅转文字阅读页、总结/对话页重排、Android Quick Settings 磁贴、手机/平板自适应。
 > 本文件是「现状审查 → 设计规范 → 实施切分」的唯一依据，**组件名与 Token 名以本文件为准**。
+>
+> **状态说明（2026-12-19，`fc8f8c6`）**：本文「一、现状审查」写于 `1a52b99` 之后，是历史快照；其中所列的页面重排/新建、路由、主题接入、Quick Settings 磁贴、解析模式、Token 与组件库，以及 P0 代码层缺口（OpenAI 兼容 provider、总结/对话引擎、ASR provider、ParserVideoRepository、AppGraph 装配）均已落地，状态以 README 第 2 节与 `docs/07-测试报告.md` 为准。**仍未落地**：首页磁铁动画（设计稿保留，代码未实现）、BM25 检索装配、本地 SenseVoice 运行时/模型。
 
 ---
 

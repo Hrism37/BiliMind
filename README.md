@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.0 debug）**：当前构建可以编译出 debug APK，核心链路在代码层已实现。但有几项功能**尚未装配或缺少入口**（分块下载引擎、BM25 检索、连接测试、SenseVoice 本地推理、WorkBuddy 登录、Cookie 设置、首页磁铁动画），详见 [已知缺口](#12-已知缺口当前构建截至-066becd)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.0 debug，截至 `fc8f8c6`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 → RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：BM25 检索未装配（用数据库关键词检索）、SenseVoice 本地推理未打包运行时与模型、首页磁铁动画未实现、全套链路未在真机验证，详见 [已知缺口](#12-已知缺口当前构建截至-fc8f8c6)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -56,22 +56,22 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 | Quick Settings 磁贴（`:app`） | 下拉磁贴读取剪贴板：`ValidLink` 直接跳转解析、`Suspicious` 预填输入框、`NoLink` 提示；`TileTapController` 处理等待窗口焦点与预填 nonce | ✅ |
 | 系统分享入口（`:app`） | 接收 `SEND text/plain`，带入链接 | ✅ |
 | `feature:parse` | 链接校验、解析后的视频详情、分 P 选择、解析模式提示 | ✅ |
-| `data:parser` | BV/AV/b23 链接解析、多 P 识别、WBI 签名、view/playurl 请求、字幕轨道获取 | ✅ 解析逻辑与单测；⚠️ 匿名 Cookie 下字幕常需登录（无 Cookie 入口，见 12.1） |
-| `data:download` | 单视频分块并发 Range 下载、Range 探测、断点续传（`.part` 文件 + 进度库）、暂停/继续/取消、直链过期 401/403 刷新回调 | 🟡 引擎与 98 个单测已实现，**`AppGraph` 未创建 `DownloadEngine`**，下载页 UI 只驱动 `DownloadRepository` |
-| `feature:download` | 下载任务列表：状态胶囊、阶段指示、进度/速度/ETA、模式与分块信息、失败重试/删除、恢复未完成任务 | 🟡 页面可打开，但引擎未装配，无法真正分块下载 |
+| `data:parser` | BV/AV/b23 链接解析、多 P 识别、WBI 签名、view/playurl 请求、字幕轨道获取 | ✅ 解析逻辑与单测；Cookie 由「设置 → B 站 Cookie」提供（`SecretBackedCookieProvider`，Keystore 加密落盘）；⚠️ 未配置 Cookie 时为匿名请求，字幕常需登录而回退 ASR |
+| `data:download` | 单视频分块并发 Range 下载、Range 探测、断点续传（`.part` 文件 + 进度库）、暂停/继续/取消、直链过期 401/403 刷新回调 | ✅ 引擎已装配（`AppGraph.downloadEngine`），转写音频下载走其分块并发 + 仅 Wi-Fi 校验；下载页用户动作经 `EngineBackedDownloadRepository` 路由到引擎；⚠️ 跨进程续传缺直链（库里不存 url），重启后任务被重置为暂停，点「继续」会如实提示重新添加 |
+| `feature:download` | 下载任务列表：状态胶囊、阶段指示、进度/速度/ETA、模式与分块信息、失败重试/删除、恢复未完成任务 | ✅ 页面现在经引擎执行暂停/继续/重试/取消/删除（引擎 abort 协程并清理 `.part`）；⚠️ 页面不提供「新建下载任务」入口，任务由转写流程创建 |
 | `data:media` | 自研 fMP4 demux（box 解析、moov/mdat、64 位 largesize、AAC 帧提取）→ MediaCodec AAC 解码 → 加窗 sinc 抗混叠重采样（Hann 窗）→ 16k mono PCM16 WAV → 能量端点切段 | ✅ 已接入转写管线；真实样本 demux/解码待真机 |
-| `data:asr` | ASR 配置、provider 工厂、时间戳合并、DeepSeek 云端 ASR（`/v1/tools/asr`，multipart `file`，≤120s、≤8MiB、180s 超时）、SenseVoice 反射桥接与本地 provider | ✅ DeepSeek；🟡/🔴 SenseVoice：**未打包 sherpa-onnx 与模型、无模型下载入口**，本地引擎会返回「本地语音识别组件未集成」 |
+| `data:asr` | ASR 配置、provider 工厂、时间戳合并、DeepSeek 云端 ASR（`/v1/tools/asr`，multipart `file`，≤120s、≤8MiB、180s 超时）、SenseVoice 反射桥接与本地 provider | ✅ DeepSeek；⚠️ 本地 SenseVoice 失败时按 `autoFallbackToAsr` 自动回退 DeepSeek 云端（`TranscribeCoordinator`）；🟡/🔴 SenseVoice 运行时与模型：**未打包 sherpa-onnx 与模型、无模型下载入口**，本地引擎会返回「本地语音识别组件未集成」 |
 | `data:llm`（OpenAI 兼容） | OpenAI 兼容 / DeepSeek provider：流式 SSE 与非流式、`stream_options.include_usage`、超时 1s–300s 钳制、错误映射 | ✅ |
 | `data:llm`（总结） | Map-Reduce 总结（`MAX_CHUNK_CHARS=2000`、`CHUNK_OVERLAP_CHARS=200`，默认上下文 32k、安全系数 0.6），笔记仍超限时树形合并；防幻觉提示词；章节结构（概述等） | ✅ |
 | `data:llm`（对话） | RAG 对话：`topK=8`、历史最多 12 条消息、引用 `[n]` 编号与片段、流式、持久化 | ✅（实际检索器为 `core:database` 的关键词实现） |
 | `data:rag` | BM25 索引/检索、中文分词 | 🟡 未装配 |
-| `data:llm`（WorkBuddy） | 非官方客户端协议：OAuth 三步、token 刷新、模型目录、SSE 流式、`stream=false` 在 provider 内聚合、错误码映射 | 🟡 协议层与单测已完成，**无登录 UI、无令牌绑定**，当前不可端到端使用（风险见 5.3） |
+| `data:llm`（WorkBuddy） | 非官方客户端协议：OAuth 三步、token 刷新、模型目录、SSE 流式、`stream=false` 在 provider 内聚合、错误码映射 | ⚠️ 协议层与单测已完成，OAuth 账号登录/轮询/退出已接入「设置 → WorkBuddy 账号」；仍属**非官方客户端协议**，存在账号风控与合规风险（见 5.3），未知 providerId 不会被静默回落 |
 | `feature:summary` | 总结页：生成/失败重试/重新生成（二次确认覆盖）、流式输出、章节折叠、复制全文、可选中复制 | ✅ |
 | `feature:chat` | 对话页：消息流、引用 chip（可点击 seek 到时间戳）、失败重试、清空二次确认、底部输入（最多 4 行）+ 发送/停止、复制引用 | ✅（点击跳转能否定位取决于转写是否有真实时间戳） |
 | `feature:transcript` | 阅读页：搜索结果高亮与上下导航、字号/行距/段距调整、阅读位置记忆、复制全文、导出 TXT / SRT / VTT（经系统分享） | ✅；⚠️ SRT/VTT 仅当转写为真实句级时间戳时可用，否则菜单禁用并提示 |
 | `feature:library` | 资料库：标题/UP 主搜索、状态筛选、排序（最近/标题/时长）、封面、状态胶囊、空态与清除筛选 | ✅ |
-| `feature:models` | 模型管理：新增/编辑/删除（二次确认）、设为总结/对话默认、密钥状态显示与修改、连接测试面板 | ✅ 管理；🔴 **连接测试真实探测未实现**：`AiModelRepositoryImpl.testConnection` 恒返回「未装配」，面板会显示错误而非 6 项结果 |
-| `feature:settings` | 外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、自动回退 ASR、保留临时文件、默认 ASR 引擎、默认总结/对话模型、下载并发 1–8、分块大小 1/2/4/8 MiB、仅 Wi-Fi、隐私说明、关于 | ✅ 设置读写；⚠️ 多项因引擎未装配或偏好未被消费而不生效（见 12.1） |
+| `feature:models` | 模型管理：新增/编辑/删除（二次确认）、设为总结/对话默认、密钥状态显示与修改、连接测试面板 | ✅ 管理；✅ 连接测试已接入真实探测（`ConnectionTestingAiModelRepository` 装饰器 → `ConnectionTester`：URL/网络/鉴权/模型/文本/流式 6 项，`allPassed` 不含流式项，面板把流式标为「不计入整体结论」） |
+| `feature:settings` | 外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、自动回退 ASR、保留临时文件、默认 ASR 引擎、默认总结/对话模型、下载并发 1–8、分块大小 1/2/4/8 MiB、仅 Wi-Fi、**B 站 Cookie**、**WorkBuddy 账号授权**、隐私说明、关于 | ✅ 设置读写；⚠️ 仅凭单测与静态检查验证，未在真机逐项走查 |
 | 数据层 | Room（12 实体，迁移策略）、DataStore 偏好、读取位置存储 | ✅ |
 | 安全 | AndroidKeyStore 生成 AES 密钥，AES/GCM/NoPadding 加密，密文 `base64(iv):base64(cipher)` 存 app 私有 SharedPreferences | ✅（真机锁屏/迁移行为待验证） |
 
@@ -234,8 +234,8 @@ graph TD
 - 两个 job：
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug` → 上传 `bilimind-debug-apk`（APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
-- 最近一次成功的 assemble 产物：commit `8ed8340`，`bilimind-debug.apk`，**23,804,314 字节**；本地存档在 `/sdcard/DSH/BiliMind/release/`。
-- `unit-tests` 最近一次运行结果**以 CI 为准**；截至本文档写作时为 failure（6 个用例，详见 [测试报告](docs/07-测试报告.md) 1.2）。
+- 最近一次成功的 assemble 产物：commit `fc8f8c6`（run `50418070660`），`bilimind-debug.apk`，**23,902,677 字节**；本地存档在 `/sdcard/DSH/BiliMind/release/`。
+- `unit-tests` 最近一次运行（同 commit）为 **success**：46 个测试套件、**708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
 
 ### 4.3 安装说明
 
@@ -280,11 +280,11 @@ adb install -r bilimind-debug.apk
 | 多轮 | 开关，默认开（客户端侧会组装历史消息，最多 12 条） |
 | 最大上下文 | 数据模型有 `maxContextTokens` 字段，但**模型编辑页当前没有输入控件**：新建时为空（null）；未填时总结使用内置 32k 上下文预算与 0.6 安全系数（`MIN_CONTEXT_TOKENS=2048`、`MIN_CHUNK_CHARS=400`、`MAX_CHUNK_CHARS=2000`、`CHUNK_OVERLAP_CHARS=200`） |
 | 温度 / 最大输出 / 超时 | 温度 0.7（滑杆 0–2）、最大输出 4096、超时 60,000 ms；provider 侧把超时钳制在 1s–300s |
-| 连接测试 | UI 有 6 项面板（地址格式、网络可达、鉴权通过、模型可用、文本生成、流式输出；整体结论 `allPassed` 不含 `streamOk`），但**当前实现未接入真实探测**：`AiModelRepositoryImpl.testConnection` 恒返回 `PROVIDER_UNSUPPORTED`（「连接测试需要由 :data:ai 执行」）。因此目前点测试只会显示失败，不会逐项真实探测；不要依赖它判断配置是否可用 |
+| 连接测试 | UI 6 项面板（地址格式、网络可达、鉴权通过、模型可用、文本生成、流式输出）。`AppGraph` 用 `ConnectionTestingAiModelRepository` 装饰器接管：点击后由 `ConnectionTester` 发出真实请求并逐项回报；整体结论 `allPassed` 不含 `streamOk`，流式被跳过时顶部提示为「基本通过（流式输出未验证）」，流式失败时点为「未通过」并点明原因 |
 
 ### 5.3 WorkBuddy（非官方客户端接口 —— 请务必阅读）
 
-**先说结论：当前应用里的 WorkBuddy 还不能端到端使用，并且它走的是非官方接口，有账号风控风险。**
+**先说结论：当前应用已提供 WorkBuddy 的 OAuth 账号授权入口（「设置 → WorkBuddy 账号」），但它走的是非官方客户端接口，有账号风控与合规风险，可能随时失效。**
 
 - **接口性质**：实现依据 `docs/04-workbuddy-protocol.md` 的真实凭据实测，访问 `copilot.tencent.com` 的客户端接口：
   - `POST /v2/plugin/auth/state`、`GET /v2/plugin/auth/token`、`GET /v2/plugin/auth/token/refresh`（OAuth 授权，无 PKCE）
@@ -320,7 +320,7 @@ adb install -r bilimind-debug.apk
 | 多轮 | 是否允许携带历史 | 默认开（对话历史最多 12 条） |
 | 最大上下文 | 上下文 token 预算 | 数据层存在，**编辑页暂未提供输入**，新建为 null；总结用内置 32k 预算 |
 | 总结默认 / 对话默认 | 路由标记 | 可在列表设标记，也可在设置页选；设置页与模型库双向同步；偏好失效时回退到 `isDefaultFor*` 标记 |
-| 连接测试 | 逐项探测 | 当前恒返回未装配（见 5.2） |
+| 连接测试 | 逐项探测 | 已接入真实探测（`ConnectionTester`，见 5.2） |
 
 WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模型 ID 目录由 `WorkBuddyCatalog` 拉取，`ModelEditScreen` 当前未接入目录下拉。
 
@@ -343,16 +343,16 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 
 - CI 两个 job：`assemble`（debug APK，artifact `bilimind-debug-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
-- 用例数（2026-12-18 23:42 快照）：45 个测试源文件（43 个含 `@Test`，2 个 fixture），共 **681 个 `@Test`**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
-- **CI 结果**：`assemble` 最近一次成功（commit `8ed8340`）；`unit-tests` 最近一次为 failure（6 个用例待修，见测试报告 1.2），最终结果以 GitHub Actions 最新一次为准。本文档不宣称「全部通过」。
+- 用例数（CI run `50418070660`，commit `fc8f8c6` 的 `unit-test-reports` 汇总）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `fc8f8c6`）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
 - 未在 CI 验证、需真机手工验证的项目（完整步骤见 [测试报告](docs/07-测试报告.md) 第 2 节）：
   - B 站线上接口、WBI、字幕登录与风控（`-352`/412 等）；
   - 真实 `.m4s` 样本的 fMP4 demux、MediaCodec 解码、重采样与长音频切段；
   - SenseVoice 模型下载（未实现）、sherpa-onnx 集成、推理精度/内存/8MiB 约束；
   - DeepSeek ASR 与 LLM 的真实网络、超时、限流、长文本 Map-Reduce；
   - Keystore 真机行为（锁屏/改锁/备份迁移）、日志脱敏抽查；
-  - WorkBuddy OAuth、token 刷新、风控与账号限制（且当前无 UI 入口）；
-  - 分块下载与断点续传（且当前未装配）、进程回收恢复、弱网/直链过期；
+  - WorkBuddy OAuth、token 刷新、风控与账号限制（已提供「设置 → WorkBuddy 账号」入口，需真实账号验证）；
+  - 分块下载与断点续传（已装配：转写音频走引擎、下载页动作经引擎）、进程回收恢复、弱网/直链过期；
   - 首页/磁贴/分享/通知/前台与后台限制、平板双栏与旋转、深浅色/AMOLED；
   - 导出文件在系统文件管理/第三方 App 中的可读性、阅读位置恢复。
 
@@ -402,32 +402,33 @@ BiliMind/
 - 多 P / 合集：解析层识别多 P 并选择分 P，转写/总结/对话/阅读按 `(bvid, partId)` 维度存储；**合集整体批量处理未实现**；音频/字幕获取能力受接口与登录态限制。
 - 未在真机验证的项目见第 8 节与 [测试报告](docs/07-测试报告.md) 第 2 节；尤其是本地 SenseVoice、真实媒体样本 demux/解码、B 站线上风控、WorkBuddy。
 - debug APK **未混淆、未压缩资源、非发布签名**，可能包含调试信息；请勿用于正式分发。
-- WorkBuddy 为非官方客户端协议，有账号风控与合规风险；当前构建也**无登录入口**，不可端到端使用。DeepSeek / OpenAI 兼容 provider 是推荐主线。
+- WorkBuddy 为非官方客户端协议，有账号风控与合规风险；当前构建已在「设置 → WorkBuddy 账号」提供 OAuth 授权入口，但仍属非官方客户端，接口可能随时变更或触发风控，请谨慎使用。DeepSeek / OpenAI 兼容 provider 是推荐主线。
 - 当前版本存在尚未装配的功能与已知缺口（见 12.1）；文档与代码如有出入，以代码为准，并欢迎在 issue 中报告。
 - 模型生成内容（总结、回答）可能不准确；防幻觉提示词只能降低风险，请自行核对引用与原文，不要将其作为专业结论。
 
 ---
 
-## 12. 已知缺口（当前构建，截至 `066becd`）
+## 12. 已知缺口（当前构建，截至 `fc8f8c6`）
 
-### 12.1 代码已实现但当前不可用 / 未装配
+> 本版已接入：连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50418070660`，708 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
+
+### 12.1 仍未打通 / 有明确限制的能力
 
 | 缺口 | 影响 | 相关位置 |
 |---|---|---|
-| `DownloadEngine` 未在 `AppGraph` 装配 | 下载页不能分块并发下载/断点续传；转写走单流音频下载 | `app/src/main/kotlin/com/bilimind/app/di/AppGraph.kt`、`feature/download` |
 | `data:rag` BM25 未装配 | 对话使用数据库关键词+子串打分检索，召回有限 | `AppGraph.ragRetriever = RagRetrieverImpl` |
-| `testConnection` 恒返回未装配 | 连接测试 6 项面板永远显示失败，无法验证 Key/模型 | `core/database/.../AiModelRepositoryImpl.kt:144` |
-| SenseVoice 无 sherpa-onnx 运行时/模型/下载 | 设置默认「本地 SenseVoice」时实际转写会失败，需改用 DeepSeek ASR | `data:asr`、`AppGraph.asrBridge` |
-| WorkBuddy 无登录 UI / 令牌绑定 | WorkBuddy 不可用；仅有协议实现与单测 | `feature/models`、`AppGraph.workBuddyAuth` |
-| 无 B 站 Cookie 配置入口 | 匿名下字幕常拿不到，字幕优先回退 ASR/提示登录 | `BiliParserImpl()`、`SettingsScreen` |
-| 「自动回退 ASR」开关未接线 | 开关只保存偏好，转写管线未消费（没有本地→云端回退逻辑） | `UserPreferences.autoFallbackToAsr`；`TranscribeCoordinator` |
-| 首页磁铁动画未实现 | 首页为链接输入+粘贴+模式+最近列表；磁贴已实现 | `feature/home` |
-| CI `unit-tests` 最近一次 failure | 6 个用例待修，见测试报告 1.2 | GitHub Actions |
+| SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（若 `autoFallbackToAsr` 开启则回退 DeepSeek 云端）；无模型下载/导入 UI | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
+| 下载页不能新建任务；跨进程续传缺直链 | 下载任务由转写流程创建；进程重启后任务被重置为暂停，点「继续」会如实提示重新添加（`DownloadRepository` 不保存 url/headers/spec） | `feature/download`、`data/download/DownloadEngine.kt`（`specCache`） |
+| 首页磁铁动画未实现 | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现 | `feature/home` |
+| 本地 ASR 许可证未核实 | SenseVoice 权重许可原文未取到，发版前必须核对 | `docs/06-许可证清单.md` |
+| 全链路未在真机验证 | Android 系统 API、真实网络/风控、真实媒体样本、真实模型只能「编译 + JVM 单测通过」，不等于功能已验证 | `docs/07-测试报告.md` §2 |
+| WorkBuddy 非官方协议 | 已可 OAuth 登录，但属非官方客户端协议，有账号风控 / 合规风险，接口可能变更 | `docs/04-workbuddy-protocol.md` |
 
 ### 12.2 文档与代码不一致提示
 
-- `docs/01` 中「连接测试 6 步真实探测」「WorkBuddy 严格按官方能力」「首页磁铁 96dp 动画」「BM25 检索」等属于方案/规划描述；当前代码状态以本文第 2 节与 [测试报告](docs/07-测试报告.md) 为准。
+- `docs/01` 中「BM25 检索」「首页磁铁 96dp 动画」等仍属于方案/规划描述；其余能力（连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
 - 需求文档「第十九章 A–F 验收清单」未保存在仓库，无法逐字对照；测试报告按能力域给出近似覆盖矩阵。
 - 模块总数实际为 **21 个**（见 `android/settings.gradle.kts`），不是规划口径中的约 24 个。
+- `docs/05-ui-ux-upgrade-plan.md` 是 UI/UX 增量规划文档，其中「排期 / 验收」不代表已全部落地；现状以本文第 2 节为准。
 
 > 发现问题可在 GitHub 仓库提交 issue；涉及账号与密钥的信息请先脱敏。
