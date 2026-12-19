@@ -381,7 +381,9 @@ BiliMind/
 │   ├── asr-feasibility.md        音频/ASR 可行性：sherpa-onnx、模型、分段、解码、DeepSeek ASR、内存
 │   ├── workbuddy-feasibility.md  WorkBuddy 接入可行性与积分机制调研
 │   ├── 06-许可证清单.md         依赖许可证、模型权重许可、自研算法来源、合规提示
-│   └── 07-测试报告.md           已完成验证、待真机验证清单、覆盖矩阵
+│   ├── 07-测试报告.md           已完成验证、待真机验证清单、覆盖矩阵
+│   ├── 08-子代理对话记录.md      领队与 26 个子代理的协作对话整理（按子代理分节，虚线分隔）
+│   └── release-notes-v0.1.0.md  v0.1.0 发布说明（下载、校验、已知限制）
 └── android/                     Android 工程（21 个 Gradle 模块）
     ├── settings.gradle.kts
     ├── build.gradle.kts
