@@ -112,6 +112,12 @@ class ParseViewModel(
             val video = when (resolved) {
                 is AppResult.Failure -> {
                     _uiState.value = ParseUiState.Failed(resolved.error, trimmed)
+                    ParseTaskHooks.listener?.onParseFinished(
+                        rawInput = trimmed,
+                        title = "",
+                        success = false,
+                        message = resolved.error.message,
+                    )
                     return@launch
                 }
                 is AppResult.Success -> resolved.data
@@ -136,6 +142,12 @@ class ParseViewModel(
                 selectedCids = initialCids,
                 subtitleMissing = subtitleMissing,
                 saveFailed = saveFailed,
+            )
+            ParseTaskHooks.listener?.onParseFinished(
+                rawInput = trimmed,
+                title = video.title,
+                success = true,
+                message = null,
             )
         }
     }

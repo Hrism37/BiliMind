@@ -1,5 +1,6 @@
 package com.bilimind.feature.download
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +53,7 @@ fun OverlayPermissionHint(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.lg))
+            .clip(VariableCornerShape(Radius.lg))
             // 用 warning 的淡底而不是 danger：这是"可能发生"的风险，
             // 不是已经出错的故障，用红色会让用户以为下载已经失败。
             .background(extra.warning.copy(alpha = 0.10f))
@@ -81,8 +81,7 @@ fun OverlayPermissionHint(
         Spacer(Modifier.height(Space.xs))
 
         Text(
-            text = "部分手机会在息屏后冻结后台进程，导致下载暂停。把本应用加入电池优化白名单" +
-                "（或允许后台活动），可以显著减少这种情况。",
+            text = "部分手机会在息屏后冻结后台进程，导致下载暂停。",
             style = MaterialTheme.typography.bodySmall,
             color = extra.textSecondary,
         )

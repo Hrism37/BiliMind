@@ -6,6 +6,16 @@
 >
 > **状态说明（2026-12-19，v0.1.1 构建 `39e75c9`）**：本文「一、现状审查」写于 `1a52b99` 之后，是历史快照；其中所列的页面重排/新建、路由、主题接入、Quick Settings 磁贴、解析模式、Token 与组件库，以及 P0 代码层缺口（OpenAI 兼容 provider、总结/对话引擎、ASR provider、ParserVideoRepository、AppGraph 装配）均已落地，BM25 检索也已装配为对话检索器；v0.1.0 已发布（签名 release APK + debug APK，Apache-2.0，见 README 与 `docs/release-notes-v0.1.0.md`），v0.1.1 补齐跨进程下载续传（见 `docs/release-notes-v0.1.1.md`）；状态以 README 第 2 节与 `docs/07-测试报告.md` 为准。**仍未落地**：本地 SenseVoice 运行时/模型（本地模型下载/管理入口已按用户决定回退）；首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施（设计稿保留）。
 
+> **v0.2.0 设计语言更新（2026-12-19，取代 2.1–2.3 的配色与圆角）**：
+> - 配色改为**黑白灰 + 科技蓝**（`BiliMindPalette.kt`），跟随系统浅色/深色与 AMOLED 纯黑；强调色 `primary` 只用于主操作、选中态与链接。
+> - 全局圆角改为**变曲率圆角**（`VariableCornerShape`，`core/ui/theme/VariableCornerShape.kt`）：四角用三次贝塞尔从边线平滑过渡到圆角，曲率随角度变化而非普通等曲率圆弧；按钮、卡片、弹窗、输入框、图表容器均使用 `BiliMindShapes`/`VariableCornerShape`。不使用普通连续曲率/squircle 方案。
+> - 去掉说明性灰字：设置项与列表只保留标题与必要状态，操作说明合入 `contentDescription`/弹窗正文。
+> - 13 寸平板（展开宽度 ≥ `Layout.expandedBreakpointDp`，840dp）使用宽屏双栏，首页/设置等主操作按钮高度放大到 56dp，触控目标 ≥ 48dp。
+> - 快捷设置磁贴改为**应用内透明 Activity 悬浮卡片**（`TileOverlayActivity`），不再直接跳主界面；剪贴板里的链接由主界面或悬浮卡片用变曲率圆角 `AlertDialog` 确认（解析 / 仅转文字不解析 / 否）。
+> - 设置新增「模型选择器」展开/收起（默认总结/对话模型）、清空历史（转写稿 + 总结 + 对话，保留视频/下载/模型/凭证）、下载并发 1–32。
+> - 新增任意 http(s) 直链音视频解析（`DirectMediaLinkParser` + 缓存回填），转录阅读页可导出 TXT / DOCX。
+> - 新增转写/总结/解析完成通知、前台服务实时进度、Shizuku 可选保活、完成通知后 1 分钟未回前台则结束进程、打开 App 自动续接未完成总结。
+
 ---
 
 ## 一、现状审查（2026-12-18，`1a52b99` 之后）

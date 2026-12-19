@@ -1,5 +1,6 @@
 package com.bilimind.feature.parse
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Check
@@ -58,6 +58,7 @@ import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.theme.IconSize
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
@@ -190,7 +191,7 @@ private fun ParseIdle(onBack: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         EmptyState(
             title = "还没有要解析的链接",
-            body = "回到首页粘贴一个 B站链接或 BV 号，解析会从这里开始。",
+            body = null,
             actionLabel = "返回首页",
             onAction = onBack,
         )
@@ -239,7 +240,7 @@ private fun ParseProgress(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .clip(RoundedCornerShape(Radius.pill)),
+                        .clip(VariableCornerShape(Radius.pill)),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = extra.hairline,
                 )
@@ -411,7 +412,7 @@ private fun VideoHeader(video: VideoInfo) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(Radius.md))
+                .clip(VariableCornerShape(Radius.md))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -529,7 +530,7 @@ private fun ParseModeOption(
     val extra = LocalBiliMindExtra.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(Radius.md))
+            .clip(VariableCornerShape(Radius.md))
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
@@ -617,6 +618,7 @@ private fun ParseStartBar(
     onStart: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -627,8 +629,8 @@ private fun ParseStartBar(
             Button(
                 onClick = onStart,
                 enabled = selectedCount > 0,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(Radius.lg),
+                modifier = Modifier.fillMaxWidth().height(adaptive.buttonMinHeight),
+                shape = VariableCornerShape(Radius.lg),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

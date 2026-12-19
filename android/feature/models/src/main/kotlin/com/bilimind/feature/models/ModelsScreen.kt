@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +41,7 @@ import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.Layout
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Space
 
@@ -128,7 +130,7 @@ fun ModelsScreen(
             title = "模型",
             onBack = onBack,
             subtitle = if (state.providers.isEmpty()) {
-                "配置 AI 服务商与密钥"
+                null
             } else {
                 "共 " + state.providers.size + " 项 · 已配密钥 " + configured
             },
@@ -185,7 +187,7 @@ fun ModelsScreen(
                 ) {
                     EmptyState(
                         title = "还没有服务商",
-                        body = "添加一个 DeepSeek、OpenAI 兼容服务或 WorkBuddy 的配置即可开始。",
+                        body = null,
                         actionLabel = "添加服务商",
                         onAction = onAdd,
                     )
@@ -407,6 +409,7 @@ private fun RowAction(
     tint: Color? = null,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     val resolvedTint = when {
         !enabled -> extra.textTertiary
         tint != null -> tint
@@ -415,6 +418,7 @@ private fun RowAction(
     TextButton(
         onClick = onClick,
         enabled = enabled,
+        modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
         contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
     ) {
         Text(

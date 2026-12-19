@@ -14,11 +14,11 @@ import com.bilimind.core.common.repo.TranscriptRepository
 import com.bilimind.core.common.result.AppResult
 import com.bilimind.data.asr.AsrTimedSegment
 import com.bilimind.data.asr.DetailedAsrProvider
+import com.bilimind.data.media.ProgressAudioExtractor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.takeWhile
 
 /**
@@ -68,7 +68,7 @@ class TranscribePipeline(
      * 启动一次转写。冷流：每次 collect 都重新跑完整条链路（重新提取/识别/落库），
      * 进度与结果只属于本次 collect。
      */
-    fun transcribe(request: TranscribeRequest): Flow<TranscribeEvent> = flow {
+    fun transcribe(request: TranscribeRequest): Flow<TranscribeEvent> = channelFlow {
         val progress = TranscribeProgress(this)
         try {
             runTranscription(collector = this, request = request, progress = progress)
@@ -78,12 +78,12 @@ class TranscribePipeline(
         } catch (e: Throwable) {
             // 数据层承诺只返回 AppResult，但 fake/未来 provider 或工厂仍可能抛裸异常；
             // 管线是 UI 的边界，兜底转成 Failed，避免整个协程树因未捕获异常崩掉。
-            emit(TranscribeEvent.Failed(unexpectedError(e)))
+            trySend(TranscribeEvent.Failed(unexpectedError(e)))
         }
     }
 
     private suspend fun runTranscription(
-        collector: FlowCollector<TranscribeEvent>,
+        collector: SendChannel<TranscribeEvent>,
         request: TranscribeRequest,
         progress: TranscribeProgress,
     ) {
@@ -93,10 +93,23 @@ class TranscribePipeline(
         val provider = createProvider(collector, request) ?: return
 
         // 1. 提取音频
-        val audioPath = when (val extracted = extractor.extract(request.videoPath, request.outDir)) {
+        // 提取阶段把 0..100 的细粒度进度映射到全局 0..0.05；
+        // 老实现（或测试 fake）没有进度接口时退回单次 extract，事件与以前完全一致。
+        val extracted = if (extractor is ProgressAudioExtractor) {
+            extractor.extractWithProgress(
+                videoPath = request.videoPath,
+                outDir = request.outDir,
+                onProgress = { percent ->
+                    progress.stage(TranscribeStage.EXTRACTING_AUDIO, extractionFraction(percent))
+                },
+            )
+        } else {
+            extractor.extract(request.videoPath, request.outDir)
+        }
+        val audioPath = when (extracted) {
             is AppResult.Success -> extracted.data
             is AppResult.Failure -> {
-                collector.emit(TranscribeEvent.Failed(extracted.error))
+                collector.send(TranscribeEvent.Failed(extracted.error))
                 return
             }
         }
@@ -108,13 +121,13 @@ class TranscribePipeline(
         ) {
             is AppResult.Success -> split.data
             is AppResult.Failure -> {
-                collector.emit(TranscribeEvent.Failed(split.error))
+                collector.send(TranscribeEvent.Failed(split.error))
                 return
             }
         }
         if (chunks.isEmpty()) {
             // 空块列表不能当成功：Done 空转写会覆盖掉用户已有的有效转写，必须明确失败。
-            collector.emit(TranscribeEvent.Failed(noChunksError(request)))
+            collector.send(TranscribeEvent.Failed(noChunksError(request)))
             return
         }
         // 以 orderIndex 为准排序：切分器正常按顺序返回，但排序后即使 fake/未来实现乱序，
@@ -136,7 +149,7 @@ class TranscribePipeline(
                 )
             ) {
                 is ChunkOutcome.Failure -> {
-                    collector.emit(TranscribeEvent.Failed(outcome.error))
+                    collector.send(TranscribeEvent.Failed(outcome.error))
                     return
                 }
                 is ChunkOutcome.Success -> outcome.segments
@@ -188,7 +201,7 @@ class TranscribePipeline(
             // 有音频块但没识别出任何有效文本（静音/全空白）：不调用 saveTranscript。
             // 仓库对空 segments 会以 DB_WRITE_FAILED +「转写内容为空」拒绝，语义不清；
             // 这里直接给出「没有识别到有效语音内容」的失败，也不发 SAVING 进度。
-            collector.emit(TranscribeEvent.Failed(noSpeechError(request, orderedChunks.size)))
+            collector.send(TranscribeEvent.Failed(noSpeechError(request, orderedChunks.size)))
             return
         }
 
@@ -203,8 +216,8 @@ class TranscribePipeline(
             createdAt = System.currentTimeMillis(),
         )
         when (val saved = transcriptRepository.saveTranscript(transcript)) {
-            is AppResult.Success -> collector.emit(TranscribeEvent.Done(transcript))
-            is AppResult.Failure -> collector.emit(TranscribeEvent.Failed(saved.error))
+            is AppResult.Success -> collector.send(TranscribeEvent.Done(transcript))
+            is AppResult.Failure -> collector.send(TranscribeEvent.Failed(saved.error))
         }
     }
 
@@ -217,7 +230,7 @@ class TranscribePipeline(
      * 不把 A 引擎的结果写在 B 引擎名下。
      */
     private suspend fun createProvider(
-        collector: FlowCollector<TranscribeEvent>,
+        collector: SendChannel<TranscribeEvent>,
         request: TranscribeRequest,
     ): AsrProvider? {
         val provider: AsrProvider = try {
@@ -225,11 +238,11 @@ class TranscribePipeline(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            collector.emit(TranscribeEvent.Failed(providerCreationError(request.asrProviderId, e)))
+            collector.send(TranscribeEvent.Failed(providerCreationError(request.asrProviderId, e)))
             return null
         }
         if (provider.id != request.asrProviderId) {
-            collector.emit(TranscribeEvent.Failed(providerMismatchError(request.asrProviderId, provider.id)))
+            collector.send(TranscribeEvent.Failed(providerMismatchError(request.asrProviderId, provider.id)))
             return null
         }
         return provider
@@ -413,6 +426,13 @@ private const val FRACTION_TRANSCRIBE_SPAN = 0.80f
 /** 落库起点（占 0.95，随后 Done）。 */
 private const val FRACTION_SAVING = 0.95f
 
+/** 提取进度区间占全局 0..0.05。 */
+private const val FRACTION_EXTRACT_SPAN = FRACTION_SPLIT_START - FRACTION_EXTRACT_START
+
+/** 提取阶段的 0..100 映射到全局 0..0.05。 */
+internal fun extractionFraction(percent: Int): Float =
+    FRACTION_EXTRACT_START + FRACTION_EXTRACT_SPAN * (percent.coerceIn(0, 100) / 100f)
+
 /**
  * 全局进度发射器。
  *
@@ -421,17 +441,25 @@ private const val FRACTION_SAVING = 0.95f
  * 都可能让它回退），并且相同的 (stage, fraction) 不必重复发。这里统一钳制到 [0,1]、
  * 取 `max(上次, 本次)`、去重后再发，调用方无需各自处理。
  */
-private class TranscribeProgress(private val collector: FlowCollector<TranscribeEvent>) {
+private class TranscribeProgress(private val collector: SendChannel<TranscribeEvent>) {
     private var lastStage: TranscribeStage? = null
     private var lastFraction: Float = 0f
+    private val lock = Any()
 
-    suspend fun stage(stage: TranscribeStage, fraction: Float) {
-        val safe = if (fraction.isNaN()) lastFraction else fraction.coerceIn(0f, 1f)
-        val next = maxOf(lastFraction, safe)
-        if (stage == lastStage && next == lastFraction) return
-        lastStage = stage
-        lastFraction = next
-        collector.emit(TranscribeEvent.Stage(stage, next))
+    /**
+     * 非挂起：解码线程上的进度回调也会调用这里，不能抛异常也不能阻塞；
+     * channelFlow 的容器无界（UNLIMITED），trySend 在不取消时一定成功。
+     */
+    fun stage(stage: TranscribeStage, fraction: Float) {
+        val event = synchronized(lock) {
+            val safe = if (fraction.isNaN()) lastFraction else fraction.coerceIn(0f, 1f)
+            val next = maxOf(lastFraction, safe)
+            if (stage == lastStage && next == lastFraction) return
+            lastStage = stage
+            lastFraction = next
+            TranscribeEvent.Stage(stage, next)
+        }
+        collector.trySend(event)
     }
 }
 

@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.bilimind.core.common.dispatch.AppDispatchers
 import com.bilimind.core.common.dispatch.DefaultAppDispatchers
+import com.bilimind.core.common.history.HistoryCleaner
 import com.bilimind.core.common.log.AppLogger
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.model.ProviderKind
@@ -33,6 +34,7 @@ import com.bilimind.core.database.DatabaseModule
 import com.bilimind.core.database.prefs.DataStorePreferencesStore
 import com.bilimind.core.database.prefs.DataStoreReaderPositionStore
 import com.bilimind.core.database.repo.AiModelRepositoryImpl
+import com.bilimind.core.database.repo.HistoryCleanerImpl
 import com.bilimind.core.database.repo.ChatRepositoryImpl
 import com.bilimind.core.database.repo.DownloadRepositoryImpl
 import com.bilimind.data.rag.Bm25RagRetriever
@@ -150,6 +152,10 @@ class AppGraph(context: Context) {
 
     val transcriptRepository: TranscriptRepository by lazy {
         TranscriptRepositoryImpl(database, dispatchers)
+    }
+
+    val historyCleaner: HistoryCleaner by lazy {
+        HistoryCleanerImpl(database, dispatchers)
     }
 
     val downloadRepository: DownloadRepository by lazy {
@@ -464,6 +470,7 @@ class AppGraph(context: Context) {
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
             },
+            videoRepository = videoRepository,
         )
     }
 

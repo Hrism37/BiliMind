@@ -1,5 +1,6 @@
 package com.bilimind.feature.library
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -21,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -581,7 +581,7 @@ private fun LibraryRow(
 @Composable
 private fun CoverThumbnail(coverUrl: String?) {
     val extra = LocalBiliMindExtra.current
-    val shape = RoundedCornerShape(Radius.sm)
+    val shape = VariableCornerShape(Radius.sm)
     Box(
         modifier = Modifier
             .size(width = 96.dp, height = 54.dp)

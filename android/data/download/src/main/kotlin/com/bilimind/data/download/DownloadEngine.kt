@@ -41,7 +41,7 @@ import kotlinx.coroutines.sync.withPermit
  *
  * 两层并发是相乘的：**任务数 × [DownloadSpec.concurrency]**。
  * 单任务默认 `concurrency = 4`（见 `docs/01-技术实施方案.md` 3.2），
- * 任务级再放 2 个就是最多 8 条连接到同一个 CDN。
+ * 任务级并发上限由会话/偏好设置（最高 32），每个任务各自受限。
  *
  * - B站音频 CDN 对单 IP 的并发连接有风控，超过 10 条左右容易出现 403 / 限速，
  *   而 403 在下载里的语义是「直链失效」，会把本来正常的任务打成失败（详见 [HttpRangeSource]）。

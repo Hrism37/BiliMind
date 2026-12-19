@@ -211,21 +211,20 @@ class OpenAiCompatAiProvider(
         var completionTokens: Int? = null
         val source = response.body.source()
         var streamError: AppError? = null
-        while (!done && isActive) {
-            val line = source.readUtf8Line() ?: break
-            if (line.isEmpty() || line.startsWith(":")) continue
-            if (line.startsWith("event:")) continue
-            if (!line.startsWith("data:")) continue
-            val payload = line.removePrefix("data:").trim()
-            if (payload.isEmpty()) continue
+        val rawLines = StringBuilder()
+        var sawData = false
+        val accumulator = SseDataAccumulator()
+
+        // 返回 true 表示该负载要求停止（[DONE] 或流内错误）。
+        suspend fun consume(payload: String): Boolean {
             if (payload == "[DONE]") {
                 done = true
-                continue
+                return true
             }
-            val event = parseSseData(payload) ?: continue
+            val event = parseSseData(payload) ?: return false
             if (event.error != null) {
                 streamError = event.error
-                break
+                return true
             }
             event.promptTokens?.let { promptTokens = it }
             event.completionTokens?.let { completionTokens = it }
@@ -234,9 +233,55 @@ class OpenAiCompatAiProvider(
                 emitted = true
                 send(AiStreamEvent.Delta(delta))
             }
+            return false
+        }
+
+        var stop = false
+        while (!stop && isActive) {
+            val line = source.readUtf8Line() ?: break
+            val normalized = line.removePrefix("\uFEFF")
+            if (normalized.startsWith("data:")) sawData = true
+            if (normalized.isNotEmpty()) {
+                if (rawLines.isNotEmpty()) rawLines.append('\n')
+                rawLines.append(normalized)
+            }
+            for (payload in accumulator.onLine(line)) {
+                stop = consume(payload)
+                if (stop) break
+            }
+        }
+        if (!stop) {
+            for (payload in accumulator.flush()) {
+                stop = consume(payload)
+                if (stop) break
+            }
         }
         val error = streamError
         if (error != null) return StreamOutcome(failure = error)
+
+        // 服务端忽略 stream 参数、直接回普通 JSON（非 SSE）时回退到非流式解析；
+        // 以前这些行全部被跳过，最终只报「模型没有返回任何内容」，表现为流式无输出。
+        if (!sawData && !emitted && isActive) {
+            val raw = rawLines.toString().trim()
+            if (raw.isNotEmpty()) {
+                when (val parsed = parseNonStreamResponse(raw)) {
+                    is AppResult.Success -> {
+                        if (parsed.data.text.isNotEmpty()) {
+                            send(AiStreamEvent.Delta(parsed.data.text))
+                        }
+                        return StreamOutcome(
+                            promptTokens = parsed.data.promptTokens,
+                            completionTokens = parsed.data.completionTokens,
+                        )
+                    }
+                    is AppResult.Failure -> {
+                        AppLogger.w(TAG, "OpenAI 兼容非 SSE 响应解析失败 providerId=${config.id}")
+                        return StreamOutcome(failure = parsed.error)
+                    }
+                }
+            }
+        }
+
         if (!emitted) {
             AppLogger.w(TAG, "OpenAI 兼容 SSE 未返回任何内容 providerId=${config.id}")
             return StreamOutcome(failure = emptyResponseError())
@@ -561,7 +606,7 @@ internal fun extractErrorMessage(raw: String): String? {
     return null
 }
 
-private fun parseJsonObject(raw: String): JsonObject? = try {
+internal fun parseJsonObject(raw: String): JsonObject? = try {
     WIRE_JSON.parseToJsonElement(raw) as? JsonObject
 } catch (e: Exception) {
     null

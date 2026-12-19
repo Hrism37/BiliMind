@@ -1,5 +1,6 @@
 package com.bilimind.feature.models
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -142,12 +142,6 @@ fun ConnectionTestPanel(
                     error = test.error,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    text = "上面这句话是探测方的原始结论。这一项没有产生任何探测结果，"
-                        + "所以不显示通过或失败。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extra.textTertiary,
-                )
             }
         }
     }
@@ -162,7 +156,7 @@ private fun PanelSurface(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md))
+            .clip(VariableCornerShape(Radius.md))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.sm),

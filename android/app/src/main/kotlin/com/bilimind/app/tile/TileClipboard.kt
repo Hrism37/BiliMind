@@ -96,6 +96,9 @@ object TileLinkClassifier {
     /** 其它 bilibili.com 链接（番剧/动态等）——不是视频，但属于「可疑内容」交给用户判断。 */
     private val OTHER_BILI_URL_REGEX = Regex("(?i)https?://(?:[0-9A-Za-z-]+\\.)*bilibili\\.com/\\S*")
 
+    /** 任意 http(s) 直链：媒体直链的支持交给解析器判定，这里只负责把它识别成链接。 */
+    private val ANY_URL_REGEX = Regex("(?i)https?://[^\\s]+")
+
     /**
      * 分类输入文本。
      *
@@ -111,6 +114,7 @@ object TileLinkClassifier {
         BV_REGEX.find(text)?.let { return Verdict.Valid(it.value) }
         AV_REGEX.find(text)?.let { return Verdict.Valid(it.value) }
         SHORT_URL_REGEX.find(text)?.let { return Verdict.Valid(it.value) }
+        ANY_URL_REGEX.find(text)?.let { return Verdict.Valid(it.value.trimEnd('。', '，', ')', '）', '」')) }
 
         // 其它 bilibili.com 链接或含 bilibili / b23.tv / BV 字样：不像链接，但值得让用户看一眼。
         val lower = text.lowercase()

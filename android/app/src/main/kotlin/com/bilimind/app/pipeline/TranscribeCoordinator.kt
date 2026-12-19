@@ -12,6 +12,7 @@ import com.bilimind.core.common.model.Transcript
 import com.bilimind.core.common.repo.DownloadRepository
 import com.bilimind.core.common.repo.PreferencesStore
 import com.bilimind.core.common.repo.TranscriptRepository
+import com.bilimind.core.common.repo.VideoRepository
 import com.bilimind.core.common.result.AppResult
 import com.bilimind.core.network.HttpClientFactory
 import com.bilimind.data.download.ChunkPlanner
@@ -106,6 +107,13 @@ class TranscribeCoordinator(
      * 单测或未注入判定函数时不误拦下载，真实判定由 `AppGraph` 用 ConnectivityManager 提供。
      */
     private val isOnWifi: () -> Boolean = { true },
+    /**
+     * 直链视频的原始 URL 存在 `VideoInfo.desc` 里：进程重启后 BiliParserImpl 的进程内
+     * 直链缓存丢失，`resolveAudioUrl` 会返回 `direct_link_not_cached`。这时需要先读回
+     * 原始 URL 重新 `parser.resolve(desc)` 填充缓存（幂等）。可选依赖：不注入时
+     * 直链音频地址的恢复能力缺省（普通 B 站视频不受影响）。
+     */
+    private val videoRepository: VideoRepository? = null,
 ) {
 
     fun prepare(bvid: String, partId: Long): Flow<PrepareEvent> = flow {
@@ -139,7 +147,21 @@ class TranscribeCoordinator(
 
         // --- 2. 取音频直链并下载到缓存 -------------------------------------------
         emit(PrepareEvent.Stage(PrepareStage.DOWNLOADING_AUDIO, 0.10f, "正在获取音频地址"))
-        val audio = when (val r = parser.resolveAudioUrl(bvid, partId)) {
+        // 直链视频的解析缓存是进程内的：进程重启后先按 VideoInfo.desc 里的原始 URL
+        // 重新 resolve 一次（幂等）填充缓存，再取音频地址；取地址仍报缓存丢失时再恢复一次重试。
+        if (bvid.startsWith(DIRECT_BVID_PREFIX)) {
+            rehydrateDirectLinkCache(bvid)
+        }
+        var audioResult = parser.resolveAudioUrl(bvid, partId)
+        if (
+            audioResult is AppResult.Failure &&
+            bvid.startsWith(DIRECT_BVID_PREFIX) &&
+            audioResult.error.detail == DIRECT_LINK_NOT_CACHED
+        ) {
+            rehydrateDirectLinkCache(bvid)
+            audioResult = parser.resolveAudioUrl(bvid, partId)
+        }
+        val audio = when (val r = audioResult) {
             is AppResult.Failure -> {
                 emit(PrepareEvent.Failed(r.error))
                 return@flow
@@ -287,6 +309,28 @@ class TranscribeCoordinator(
         }
     }
 
+    /**
+     * 直链视频在进程重启后重新填充 parser 的进程内缓存。
+     *
+     * 原始 URL 存在 `VideoInfo.desc`，`parser.resolve(url)` 会把直链识别为
+     * `bvid="direct_"+hash` 并写入缓存；该调用幂等，重复执行无副作用。
+     * 读取仓库失败或没有 URL 时不在这里报错：后续 `resolveAudioUrl` 会给出明确错误。
+     */
+    private suspend fun rehydrateDirectLinkCache(bvid: String) {
+        val rawUrl = runCatching { videoRepository?.getVideo(bvid)?.desc }
+            .getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
+        when (val resolved = parser.resolve(rawUrl)) {
+            is AppResult.Success -> Unit
+            is AppResult.Failure -> AppLogger.w(
+                TAG,
+                "直链缓存恢复失败（继续尝试取音频地址）：${resolved.error.detail ?: resolved.error.message}",
+            )
+        }
+    }
+
     private fun transcribeStageLabel(stage: TranscribeStage): String = when (stage) {
         TranscribeStage.EXTRACTING_AUDIO -> "正在提取音频"
         TranscribeStage.SPLITTING_AUDIO -> "正在切分音频"
@@ -402,7 +446,7 @@ class TranscribeCoordinator(
         }
 
         // 2. 组装 DownloadSpec。
-        //    并发数按用户设置（1..8）；块大小不低于 ChunkPlanner.MIN_CHUNK_BYTES（1 MiB）：
+        //    并发数按用户设置（1..32）；块大小不低于 ChunkPlanner.MIN_CHUNK_BYTES（1 MiB）：
         //    再小的话每个块 ~300B 的请求头开销占比过高，并发不升反降（与 ChunkPlanner 的约束一致）。
         val concurrency = prefs.downloadConcurrency.coerceIn(1, MAX_DOWNLOAD_CONCURRENCY)
         val chunkBytes = prefs.downloadChunkSizeBytes.coerceAtLeast(ChunkPlanner.MIN_CHUNK_BYTES)
@@ -707,8 +751,14 @@ class TranscribeCoordinator(
     private companion object {
         const val TAG = "Transcribe"
 
-        /** 与设置页 / DataStorePreferencesStore 的并发上限一致（1..8）：B 站有风控，再多只是自我限流。 */
-        const val MAX_DOWNLOAD_CONCURRENCY = 8
+        /** 与设置页 / DataStorePreferencesStore 的并发上限一致（1..32）：用户可调，不得突破 32。 */
+        const val MAX_DOWNLOAD_CONCURRENCY = 32
+
+        /** 直链视频 bvid 前缀（backend-data 约定）。 */
+        const val DIRECT_BVID_PREFIX = "direct_"
+
+        /** BiliParserImpl 直链缓存缺失时返回的 detail。 */
+        const val DIRECT_LINK_NOT_CACHED = "direct_link_not_cached"
 
         /**
          * ChunkedDownloader 的临时文件后缀（`.part` 与 `.part.chunks`，模块内 internal 常量无法从 app 引用）。

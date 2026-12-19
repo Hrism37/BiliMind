@@ -1,6 +1,9 @@
 package com.bilimind.app
 
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bilimind.app.di.AppGraph
+import com.bilimind.app.service.ShizukuKeepAlive
 import com.bilimind.app.tile.TileTapController
 import com.bilimind.app.ui.BiliMindRoot
 import com.bilimind.core.common.repo.DarkMode
@@ -36,6 +40,7 @@ class MainActivity : ComponentActivity() {
         graph = (application as BiliMindApplication).graph
         tileTapController = TileTapController(this)
         tileTapController.onIntent(intent)
+        requestNotificationPermissionIfNeeded()
 
         setContent {
             // 主题模式/纯黑跟随设置页偏好；首帧用默认值避免闪白。
@@ -61,9 +66,26 @@ class MainActivity : ComponentActivity() {
         tileTapController.onIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        ShizukuKeepAlive.onActivityResumed(this)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         tileTapController.onWindowFocusChanged(hasFocus)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0x4E01)
+        }
     }
 
     private fun DarkMode.toThemeMode(): ThemeMode = when (this) {

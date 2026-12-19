@@ -1,5 +1,6 @@
 package com.bilimind.feature.models
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,10 +16,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -56,6 +57,7 @@ import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 
@@ -86,6 +88,7 @@ fun ModelEditScreen(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
 
     var kind by remember(initial) { mutableStateOf(initial?.kind ?: ProviderKind.DEEPSEEK) }
     var displayName by remember(initial) { mutableStateOf(initial?.displayName ?: "") }
@@ -196,20 +199,6 @@ fun ModelEditScreen(
                                     else -> PillTone.WARNING
                                 },
                             )
-                            Spacer(Modifier.width(Space.sm))
-                            Text(
-                                text = when {
-                                    !canManageKey ->
-                                        "先保存这条配置，再回来填 API Key：密钥是按配置 ID 存储的。"
-                                    hasKey ->
-                                        "已保存的密钥不会回填；留空则不修改。"
-                                    else ->
-                                        "还没有保存密钥。填入后点「保存密钥」。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extra.textSecondary,
-                                modifier = Modifier.weight(1f),
-                            )
                         }
                         OutlinedTextField(
                             value = apiKeyInput,
@@ -263,7 +252,7 @@ fun ModelEditScreen(
                     // --- 生成参数 ---------------------------------------------
                     FormSection(title = "生成参数") {
                         Text(
-                            text = "温度 " + formatTemperature(temperature) + "（0 最稳定，2 最发散）",
+                            text = "温度 " + formatTemperature(temperature),
                             style = MaterialTheme.typography.bodySmall,
                             color = extra.textSecondary,
                         )
@@ -293,14 +282,12 @@ fun ModelEditScreen(
                     FormSection(title = "能力") {
                         SwitchRow(
                             title = "支持流式输出",
-                            subtitle = "关掉后总结与对话都会走一次性返回，首字节更慢但兼容性更好。",
                             checked = supportsStream,
                             onCheckedChange = { supportsStream = it },
                         )
                         HairlineDivider()
                         SwitchRow(
                             title = "支持多轮对话",
-                            subtitle = "关掉后该服务商只能用于一次性总结。",
                             checked = supportsMultiTurn,
                             onCheckedChange = { supportsMultiTurn = it },
                         )
@@ -347,8 +334,10 @@ fun ModelEditScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(Radius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = adaptive.buttonMinHeight),
+                            shape = VariableCornerShape(Radius.md),
                         ) {
                             Text(
                                 text = "保存配置",
@@ -517,11 +506,10 @@ private fun FormField(
     }
 }
 
-/** 两栏开关行：左侧标题 + 副标题，右侧开关。手机竖屏下比横排两个按钮清楚。 */
+/** 两栏开关行：左侧标题，右侧开关。手机竖屏下比横排两个按钮清楚。 */
 @Composable
 private fun SwitchRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -537,11 +525,6 @@ private fun SwitchRow(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = extra.textPrimary,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
             )
         }
         Spacer(Modifier.width(Space.md))
@@ -561,7 +544,7 @@ private fun KindOption(
 ) {
     val extra = LocalBiliMindExtra.current
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(Radius.pill)
+    val shape = VariableCornerShape(Radius.pill)
     Box(
         modifier = Modifier
             .clip(shape)

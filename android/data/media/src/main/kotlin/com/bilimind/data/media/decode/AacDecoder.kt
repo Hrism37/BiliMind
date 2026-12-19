@@ -64,6 +64,7 @@ class AacDecoder(
     suspend fun decode(
         file: File,
         demux: DemuxResult,
+        onProgress: (fedFrames: Int, totalFrames: Int) -> Unit = { _, _ -> },
         onPcm: suspend (PcmChunk) -> Unit,
     ) = withContext(dispatchers.io) {
         if (demux.frames.isEmpty()) {
@@ -108,6 +109,7 @@ class AacDecoder(
                 demux = demux,
                 queue = queue,
                 aborted = aborted,
+                onProgress = onProgress,
             )
             // 必须先 setCallback 再 configure（异步模式的硬性要求），顺序反了会退化成同步模式。
             created.setCallback(callback, handler)
@@ -158,11 +160,22 @@ class AacDecoder(
         aborted: java.util.concurrent.atomic.AtomicBoolean,
     ): PcmSinkEvent? {
         val context = currentCoroutineContext()
+        var lastEventAtNanos = System.nanoTime()
         while (true) {
             if (!context.isActive) return null
             val event = queue.poll(POLL_SLICE_MS, TimeUnit.MILLISECONDS)
             if (event != null) return event
             if (aborted.get()) return null
+            val waitedMs = (System.nanoTime() - lastEventAtNanos) / 1_000_000L
+            if (waitedMs >= STALL_TIMEOUT_MS) {
+                // 解码器不再吐任何 PCM/结束/错误事件，也没有被取消：
+                // 与其无限等待，不如以可读中文错误返回，上层可重试或提示用户。
+                throw appError(
+                    ErrorCode.AUDIO_EXTRACT_FAILED,
+                    "音频解码超时，请稍后重试",
+                    "stalled=${waitedMs}ms",
+                )
+            }
         }
     }
 
@@ -178,6 +191,7 @@ class AacDecoder(
         private val demux: DemuxResult,
         private val queue: LinkedBlockingQueue<PcmSinkEvent>,
         private val aborted: java.util.concurrent.atomic.AtomicBoolean,
+        private val onProgress: (fedFrames: Int, totalFrames: Int) -> Unit,
     ) : MediaCodec.Callback() {
 
         private var frameIndex = 0
@@ -221,6 +235,8 @@ class AacDecoder(
                     0,
                 )
                 frameIndex += 1
+                // 进度在 codec 线程回调；订阅方（管线）只做线程安全的 trySend。
+                runCatching { onProgress(frameIndex, demux.frames.size) }
                 if (frameIndex >= demux.frames.size) feedEos = true
             } catch (e: IllegalStateException) {
                 post(PcmSinkEvent.Failed("输入缓冲入队失败", e.message))
@@ -320,6 +336,9 @@ class AacDecoder(
 
         /** codec 线程入队单次等待上限，同样只为让 abort 能及时生效。 */
         const val POST_TIMEOUT_MS = 100L
+
+        /** 解码器无任何事件输出的最大容忍时间，超过即判定为卡死。 */
+        const val STALL_TIMEOUT_MS = 120_000L
     }
 }
 

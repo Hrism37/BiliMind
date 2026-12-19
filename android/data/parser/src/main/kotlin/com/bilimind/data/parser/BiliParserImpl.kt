@@ -17,13 +17,19 @@ import com.bilimind.data.parser.api.CookieProvider
 import com.bilimind.data.parser.api.DashAudio
 import com.bilimind.data.parser.api.PlayUrlData
 import com.bilimind.data.parser.api.ViewData
+import com.bilimind.data.parser.link.DirectMediaLink
+import com.bilimind.data.parser.link.DirectMediaLinkParser
 import com.bilimind.data.parser.link.LinkParseResult
 import com.bilimind.data.parser.link.LinkParser
 import com.bilimind.data.parser.link.LinkResolver
 import com.bilimind.data.parser.subtitle.SubtitleFetcher
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+
+/** 进程内直链缓存上限：超过后整体清空，避免长时间运行占用内存。 */
+private const val MAX_DIRECT_LINK_CACHE = 128
 
 /**
  * [BiliParser] 的默认实现。
@@ -100,20 +106,36 @@ class BiliParserImpl(
 
     private val io = dispatchers.io
 
+    /**
+     * 直链解析结果缓存：`VideoInfo` 没有 url 字段，直链地址暂存在 `desc` 里；
+     * 转写时 `resolveAudioUrl` 需要拿到原始 URL，所以同一进程内按 bvid 记住最近解析的直链。
+     * 进程重启后缓存失效，调用方需用 `desc` 重新调用 [resolve] 填充。
+     */
+    private val directLinks = ConcurrentHashMap<String, DirectMediaLink>()
+
     // -----------------------------------------------------------------------
     // resolve
     // -----------------------------------------------------------------------
 
     override suspend fun resolve(rawInput: String): AppResult<VideoInfo> = withContext(io) {
+        // 先判断非 B站 http/https 直链：避免直链路径里恰好出现 av123/BVxxx 时被后面的
+        // 裸 BV/av 正则误当 B站引用；B站主站与 b23.tv 会被 DirectMediaLinkParser 拒绝。
+        val direct = DirectMediaLinkParser.parse(rawInput)
+        if (direct != null) {
+            rememberDirectLink(direct)
+            return@withContext AppResult.Success(direct.toVideoInfo(clock()))
+        }
         when (val parsed = LinkParser.parse(rawInput)) {
-            is LinkParseResult.Nothing -> AppResult.Failure(
-                AppError(
-                    code = ErrorCode.INVALID_URL,
-                    message = "没有识别到 B站视频链接，请粘贴视频地址、BV 号或 av 号",
-                    detail = "no_bv_no_av_no_url input_len=${rawInput.length}",
-                    retryable = false,
-                ),
-            )
+            is LinkParseResult.Nothing -> {
+                AppResult.Failure(
+                    AppError(
+                        code = ErrorCode.INVALID_URL,
+                        message = "没有识别到 B站或直链音视频地址，请粘贴视频地址、BV 号或 av 号",
+                        detail = "no_bv_no_av_no_direct_url input_len=${rawInput.length}",
+                        retryable = false,
+                    ),
+                )
+            }
 
             is LinkParseResult.Bvid -> resolveByBvid(parsed.bvid)
 
@@ -188,6 +210,16 @@ class BiliParserImpl(
                 ),
             )
         }
+        if (DirectMediaLinkParser.isDirectVideoId(bvid)) {
+            return@withContext AppResult.Failure(
+                AppError(
+                    code = ErrorCode.NO_SUBTITLE,
+                    message = "直链音视频没有字幕轨",
+                    detail = "direct_link_no_subtitle",
+                    retryable = false,
+                ),
+            )
+        }
         subtitleFetcher.fetchTracks(bvid, cid)
     }
 
@@ -214,6 +246,27 @@ class BiliParserImpl(
                     message = "缺少分 P 标识，无法获取音频地址",
                     detail = "cid=$cid",
                     retryable = false,
+                ),
+            )
+        }
+        if (DirectMediaLinkParser.isDirectVideoId(bvid)) {
+            val direct = directLinks[bvid]
+                ?: return@withContext AppResult.Failure(
+                    AppError(
+                        code = ErrorCode.AUDIO_EXTRACT_FAILED,
+                        message = "直链地址已失效或应用已重启，请重新解析该直链",
+                        detail = "direct_link_not_cached",
+                        retryable = true,
+                    ),
+                )
+            return@withContext AppResult.Success(
+                AudioStream(
+                    urls = listOf(direct.url),
+                    bandwidth = 0L,
+                    mimeType = direct.mimeType,
+                    codecs = "",
+                    qualityId = 0,
+                    durationMs = 0L,
                 ),
             )
         }
@@ -244,6 +297,15 @@ class BiliParserImpl(
         val best = dash.audio.maxByOrNull { it.bandwidth } ?: dash.audio.first()
         val stream = best.toAudioStream(fallbackDurationMs = playUrl.fallbackDurationMs())
         AppResult.Success(stream)
+    }
+
+    private fun rememberDirectLink(link: DirectMediaLink) {
+        synchronized(directLinks) {
+            if (directLinks.size >= MAX_DIRECT_LINK_CACHE && !directLinks.containsKey(link.videoId)) {
+                directLinks.clear()
+            }
+            directLinks[link.videoId] = link
+        }
     }
 
     // -----------------------------------------------------------------------

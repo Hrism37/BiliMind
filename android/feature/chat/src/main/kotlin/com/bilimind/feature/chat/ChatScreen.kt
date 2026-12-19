@@ -1,5 +1,6 @@
 package com.bilimind.feature.chat
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,7 +58,9 @@ import com.bilimind.core.ui.component.ReaderParagraph
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.Layout
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
@@ -326,46 +329,47 @@ private fun ChatEmptyState(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
-    Column(
+    val gutter = if (rememberIsExpandedLayout()) Layout.tabletGutter else Layout.phoneGutter
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Layout.phoneGutter, vertical = Space.xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Text(
-            text = "对着视频提问",
-            style = MaterialTheme.typography.titleMedium,
-            color = extra.textPrimary,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = "回答会结合视频转写内容；有可信时间戳的引用片段可点击定位到对应位置。",
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = Space.sm, bottom = Space.xl),
-        )
-        SectionLabel(
-            text = "可以这样问",
-            modifier = Modifier.fillMaxWidth().padding(bottom = Space.xs),
-        )
-        SAMPLE_QUESTIONS.forEach { question ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Space.xs)
-                    .clip(RoundedCornerShape(Radius.md))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, extra.hairline, RoundedCornerShape(Radius.md))
-                    .clickable { onAsk(question) }
-                    .padding(horizontal = Space.lg, vertical = Space.md),
-            ) {
-                Text(
-                    text = question,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textPrimary,
-                )
+        Column(
+            modifier = Modifier
+                .widthIn(max = Layout.maxDialogueWidth)
+                .fillMaxWidth()
+                .padding(horizontal = gutter, vertical = Space.xxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "对着视频提问",
+                style = MaterialTheme.typography.titleMedium,
+                color = extra.textPrimary,
+                textAlign = TextAlign.Center,
+            )
+            SectionLabel(
+                text = "可以这样问",
+                modifier = Modifier.fillMaxWidth().padding(top = Space.xl, bottom = Space.xs),
+            )
+            SAMPLE_QUESTIONS.forEach { question ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Space.xs)
+                        .clip(VariableCornerShape(Radius.md))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, extra.hairline, VariableCornerShape(Radius.md))
+                        .clickable { onAsk(question) }
+                        .padding(horizontal = Space.lg, vertical = Space.md),
+                ) {
+                    Text(
+                        text = question,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textPrimary,
+                    )
+                }
             }
         }
     }
@@ -400,7 +404,7 @@ private fun ChatMessageItem(
                             .widthIn(max = 320.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(Radius.md),
+                                shape = VariableCornerShape(Radius.md),
                             )
                             .padding(horizontal = Space.md, vertical = Space.sm),
                     ) {
@@ -595,59 +599,70 @@ private fun ChatInputBar(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    val gutter = if (rememberIsExpandedLayout()) Layout.tabletGutter else Layout.phoneGutter
     val canSend = input.isNotBlank()
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = Layout.phoneGutter, vertical = Space.sm),
-        verticalAlignment = Alignment.Bottom,
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
     ) {
-        OutlinedTextField(
-            value = input,
-            onValueChange = onInputChange,
-            modifier = Modifier.weight(1f),
-            placeholder = {
-                Text(
-                    text = "问点什么关于这个视频的问题…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textTertiary,
-                )
-            },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = extra.textPrimary),
-            maxLines = 4,
-            shape = RoundedCornerShape(Radius.lg),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = extra.hairline,
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                cursorColor = MaterialTheme.colorScheme.primary,
-            ),
-        )
-        Spacer(Modifier.width(Space.sm))
-        if (isGenerating) {
-            FilledTonalButton(
-                onClick = onStop,
-                shape = RoundedCornerShape(Radius.pill),
-                contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-            ) {
-                Text(
-                    text = "停止",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        } else {
-            Button(
-                onClick = onSend,
-                enabled = canSend,
-                shape = RoundedCornerShape(Radius.pill),
-                contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-            ) {
-                Text(
-                    text = "发送",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+        Row(
+            modifier = Modifier
+                .widthIn(max = Layout.maxDialogueWidth)
+                .fillMaxWidth()
+                .padding(horizontal = gutter, vertical = Space.sm),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInputChange,
+                modifier = Modifier.weight(1f),
+                placeholder = {
+                    Text(
+                        text = "问点什么关于这个视频的问题…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textTertiary,
+                    )
+                },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = extra.textPrimary),
+                maxLines = 4,
+                shape = VariableCornerShape(Radius.lg),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = extra.hairline,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
+            )
+            Spacer(Modifier.width(Space.sm))
+            if (isGenerating) {
+                FilledTonalButton(
+                    onClick = onStop,
+                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
+                    shape = VariableCornerShape(Radius.pill),
+                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
+                ) {
+                    Text(
+                        text = "停止",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onSend,
+                    enabled = canSend,
+                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
+                    shape = VariableCornerShape(Radius.pill),
+                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
+                ) {
+                    Text(
+                        text = "发送",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
     }

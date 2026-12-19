@@ -123,6 +123,7 @@ class SummaryViewModel(
      * 若当前没有可用模型配置，会进入 [SummaryUiState.Failed]（不抛异常）。
      */
     fun generate(video: VideoInfo, partIds: List<Long>, transcript: Transcript) {
+        cancelRunningForReplacement()
         val input = SummaryInput(
             video = video,
             partIds = partIds.ifEmpty { listOf(transcript.partId) },
@@ -144,6 +145,7 @@ class SummaryViewModel(
      */
     fun loadExisting(bvid: String, partId: Long) {
         if (bvid.isBlank()) return
+        cancelRunningForReplacement()
         job?.cancel()
         job = null
         val token = ++requestToken
@@ -203,6 +205,7 @@ class SummaryViewModel(
     fun cancel() {
         val current = _uiState.value
         if (current !is SummaryUiState.Running && current !is SummaryUiState.Streaming) return
+        SummaryTaskHooks.cancelled(currentBvid.orEmpty(), _videoTitle.value)
         requestToken++
         job?.cancel()
         job = null
@@ -211,7 +214,25 @@ class SummaryViewModel(
 
     // ---- 内部实现 ----
 
+    /**
+     * 替换/取消正在进行的任务时，先移除旧视频对应的前台进度通知。
+     * 之所以不区分成功结束：监听器收到 [SummaryTaskHooks.cancelled] 只会做
+     * 「按 bvid 移除任务」，已经结束的任务重复移除是安全的空操作。
+     */
+    private fun cancelRunningForReplacement() {
+        val active = _uiState.value
+        if (active is SummaryUiState.Running || active is SummaryUiState.Streaming) {
+            SummaryTaskHooks.cancelled(currentBvid.orEmpty(), _videoTitle.value)
+        }
+    }
+
+    override fun onCleared() {
+        cancelRunningForReplacement()
+        super.onCleared()
+    }
+
     private fun start(input: SummaryInput) {
+        cancelRunningForReplacement()
         job?.cancel()
         val token = ++requestToken
         stateBeforeRun = stableStateBeforeRun()
@@ -245,6 +266,7 @@ class SummaryViewModel(
             return
         }
         job?.cancel()
+        cancelRunningForReplacement()
         val token = ++requestToken
         stateBeforeRun = stableStateBeforeRun()
         _uiState.value = SummaryUiState.Running(SummaryStage.ESTIMATING_TOKENS, 0f)
@@ -294,6 +316,7 @@ class SummaryViewModel(
         val config = safeCall("读取总结模型配置失败") { summaryProvider() }
         if (token != requestToken) return
         if (config == null) {
+            SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, "no_provider")
             _uiState.value = SummaryUiState.Failed(
                 AppError(
                     code = ErrorCode.PROVIDER_UNSUPPORTED,
@@ -307,6 +330,7 @@ class SummaryViewModel(
         }
         val disabled = config.disabledReason
         if (disabled != null) {
+            SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, "provider_disabled")
             _uiState.value = SummaryUiState.Failed(
                 AppError(
                     code = ErrorCode.PROVIDER_UNSUPPORTED,
@@ -320,6 +344,8 @@ class SummaryViewModel(
 
         val buffer = StringBuilder()
         var sawDelta = false
+        var streamingReported = false
+        SummaryTaskHooks.progress(input.video.bvid, input.video.title, "准备总结", 0f)
         try {
             summarizer.summarize(input.video, input.partIds, input.transcript, config).collect { event ->
                 // 取消后仍在路上的事件一律丢弃：取消是正常路径，不能让它把状态再写回 Streaming。
@@ -327,6 +353,14 @@ class SummaryViewModel(
                 if (token != requestToken) return@collect
                 when (event) {
                     is SummaryEvent.Stage -> {
+                        if (token == requestToken) {
+                            SummaryTaskHooks.progress(
+                                input.video.bvid,
+                                input.video.title,
+                                summaryStageLabel(event.stage),
+                                event.fraction.coerceIn(0f, 1f),
+                            )
+                        }
                         if (!sawDelta && _uiState.value !is SummaryUiState.Done) {
                             _uiState.value = SummaryUiState.Running(
                                 stage = event.stage,
@@ -339,12 +373,21 @@ class SummaryViewModel(
                         if (event.text.isNotEmpty()) {
                             buffer.append(event.text)
                             sawDelta = true
+                            if (!streamingReported) {
+                                streamingReported = true
+                                if (token == requestToken) {
+                                    SummaryTaskHooks.progress(input.video.bvid, input.video.title, "生成正文", null)
+                                }
+                            }
                             _uiState.value = SummaryUiState.Streaming(buffer.toString())
                         }
                     }
 
                     is SummaryEvent.Done -> {
                         if (event.doc.content.isBlank()) {
+                            if (token == requestToken) {
+                                SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, "empty_summary")
+                            }
                             _uiState.value = SummaryUiState.Failed(
                                 AppError(
                                     code = ErrorCode.UNKNOWN,
@@ -354,12 +397,18 @@ class SummaryViewModel(
                                 )
                             )
                         } else {
+                            if (token == requestToken) {
+                                SummaryTaskHooks.finished(input.video.bvid, input.video.title, true, "总结已完成")
+                            }
                             _uiState.value = SummaryUiState.Done(event.doc)
                             persistSummary(event.doc, token)
                         }
                     }
 
                     is SummaryEvent.Failed -> {
+                        if (token == requestToken) {
+                            SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, event.error.message)
+                        }
                         _uiState.value = SummaryUiState.Failed(event.error)
                     }
                 }
@@ -367,10 +416,14 @@ class SummaryViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: AppException) {
-            if (token == requestToken) _uiState.value = SummaryUiState.Failed(e.error)
+            if (token == requestToken) {
+                SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, e.error.message)
+                _uiState.value = SummaryUiState.Failed(e.error)
+            }
         } catch (e: Exception) {
             if (token == requestToken) {
                 AppLogger.w(TAG, "生成总结异常：" + e::class.java.simpleName)
+                SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, "summary_exception")
                 _uiState.value = SummaryUiState.Failed(
                     AppError(
                         code = ErrorCode.UNKNOWN,
@@ -387,6 +440,7 @@ class SummaryViewModel(
         if (token == requestToken) {
             val current = _uiState.value
             if (current is SummaryUiState.Running || current is SummaryUiState.Streaming) {
+                SummaryTaskHooks.finished(input.video.bvid, input.video.title, false, "stream_ended_without_terminal_event")
                 _uiState.value = SummaryUiState.Failed(
                     AppError(
                         code = ErrorCode.UNKNOWN,
@@ -475,4 +529,12 @@ class SummaryViewModelFactory(
             transcriptRepository = transcriptRepository,
         ) as T
     }
+}
+
+/** 总结阶段的中文标签，用于前台服务通知与进度展示。 */
+internal fun summaryStageLabel(stage: SummaryStage): String = when (stage) {
+    SummaryStage.ESTIMATING_TOKENS -> "估算长度"
+    SummaryStage.CHUNK_SUMMARIZING -> "分段总结"
+    SummaryStage.REDUCING -> "合并结果"
+    SummaryStage.FINALIZING -> "生成正文"
 }

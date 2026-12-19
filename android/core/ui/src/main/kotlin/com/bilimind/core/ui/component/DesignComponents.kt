@@ -1,5 +1,6 @@
 package com.bilimind.core.ui.component
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
@@ -47,6 +47,7 @@ import com.bilimind.core.common.error.AppError
 import com.bilimind.core.ui.theme.IconSize
 import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.ReaderTokens
 import com.bilimind.core.ui.theme.Space
@@ -131,7 +132,7 @@ fun StatusPill(
         }
     }
     Box(
-        modifier = modifier.background(container, RoundedCornerShape(Radius.pill))
+        modifier = modifier.background(container, VariableCornerShape(Radius.pill))
             .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -162,7 +163,7 @@ fun ErrorCallout(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(extra.dangerContainer, RoundedCornerShape(Radius.md))
+            .background(extra.dangerContainer, VariableCornerShape(Radius.md))
             .padding(start = Space.md, end = Space.sm, top = Space.sm, bottom = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -337,7 +338,7 @@ fun SearchField(
             )
         },
         trailingIcon = trailing,
-        shape = RoundedCornerShape(Radius.md),
+        shape = VariableCornerShape(Radius.md),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = extra.textPrimary,
             unfocusedTextColor = extra.textPrimary,
@@ -374,6 +375,7 @@ fun TopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -382,7 +384,7 @@ fun TopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = adaptive.topBarHeight)
                 .padding(start = if (onBack != null) Space.xs else Space.lg, end = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {

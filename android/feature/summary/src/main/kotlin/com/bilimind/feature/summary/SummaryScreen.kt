@@ -1,5 +1,6 @@
 package com.bilimind.feature.summary
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -250,7 +250,7 @@ fun SummaryScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyState(
                             title = "还没有总结",
-                            body = "根据视频转写生成结构化的总结，方便快速回顾与提问",
+                            body = null,
                             actionLabel = "生成总结",
                             onAction = onGenerate,
                         )
@@ -289,7 +289,7 @@ fun SummaryScreen(
                                 // 主操作，而不是让用户对着「重试」猜该先去哪里。
                                 EmptyState(
                                     title = "这条视频还没有转写稿",
-                                    body = "已下载的音频会直接复用；开始转写后会自动回到这里生成总结。",
+                                    body = null,
                                     actionLabel = "开始转写并总结",
                                     onAction = onGoPrepare,
                                 )
@@ -341,15 +341,9 @@ private fun RunningContent(state: SummaryUiState.Running, modifier: Modifier = M
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(RoundedCornerShape(Radius.pill)),
+                    .clip(VariableCornerShape(Radius.pill)),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = extra.hairline,
-            )
-            Spacer(Modifier.height(Space.md))
-            Text(
-                text = "长视频会分段处理后合并，请稍候；可点右上角「取消」中止。",
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textTertiary,
             )
         }
     }

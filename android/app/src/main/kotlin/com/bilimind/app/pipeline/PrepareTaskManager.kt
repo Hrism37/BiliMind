@@ -114,6 +114,7 @@ class PrepareTaskManager(
             task.job = null
             task.state.value = PrepareStatus.Cancelled
         }
+        TranscribeTaskHooks.cancelled(bvid, partId)
     }
 
     /** 当前是否有一个进行中的准备任务（供下载页/总结页判断能否直接复用）。 */
@@ -125,23 +126,43 @@ class PrepareTaskManager(
         val generation = task.generation.incrementAndGet()
         fun current() = task.generation.get() == generation
         state.value = PrepareStatus.Running(PrepareStage.SUBTITLE, 0f, "准备中…")
+        var lastReportLabel = ""
+        var lastReportPercent = -1
+        var lastReportAtMs = 0L
+        fun reportProgress(label: String, fraction: Float) {
+            val clamped = fraction.coerceIn(0f, 1f)
+            val percent = (clamped * 100).toInt()
+            val now = System.nanoTime() / 1_000_000L
+            if (label == lastReportLabel && percent == lastReportPercent) return
+            // 进度回调可能非常密集（音频逐帧解码），通知更新按「阶段变化或 ≥1% 且 ≥500ms」节流。
+            if (label == lastReportLabel && now - lastReportAtMs < NOTIFY_THROTTLE_MS) return
+            lastReportLabel = label
+            lastReportPercent = percent
+            lastReportAtMs = now
+            TranscribeTaskHooks.progress(bvid, partId, label, clamped)
+        }
+        reportProgress("准备中…", 0f)
         task.job = scope.launch {
             try {
                 prepareFlow(bvid, partId).collect { event ->
                     if (!current()) return@collect
                     when (event) {
                         is PrepareEvent.Stage -> {
+                            val fraction = event.fraction.coerceIn(0f, 1f)
                             state.value = PrepareStatus.Running(
                                 stage = event.stage,
-                                fraction = event.fraction.coerceIn(0f, 1f),
+                                fraction = fraction,
                                 label = event.label,
                             )
+                            reportProgress(event.label, fraction)
                         }
                         is PrepareEvent.Done -> {
                             state.value = PrepareStatus.Done(event.transcript, event.viaSubtitle)
+                            TranscribeTaskHooks.finished(bvid, partId, true)
                         }
                         is PrepareEvent.Failed -> {
                             state.value = PrepareStatus.Failed(event.error)
+                            TranscribeTaskHooks.finished(bvid, partId, false)
                         }
                     }
                 }
@@ -155,10 +176,12 @@ class PrepareTaskManager(
                             retryable = true,
                         ),
                     )
+                    TranscribeTaskHooks.finished(bvid, partId, false)
                 }
             } catch (e: CancellationException) {
                 if (current() && state.value is PrepareStatus.Running) {
                     state.value = PrepareStatus.Cancelled
+                    TranscribeTaskHooks.finished(bvid, partId, false)
                 }
             } catch (e: Throwable) {
                 if (current()) {
@@ -170,8 +193,13 @@ class PrepareTaskManager(
                             retryable = true,
                         ),
                     )
+                    TranscribeTaskHooks.finished(bvid, partId, false)
                 }
             }
         }
+    }
+
+    private companion object {
+        const val NOTIFY_THROTTLE_MS = 500L
     }
 }

@@ -1,5 +1,6 @@
 package com.bilimind.feature.download
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +45,7 @@ import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.Layout
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
@@ -131,7 +133,7 @@ fun DownloadScreen(
 
                 state.showEmpty -> EmptyState(
                     title = "还没有下载任务",
-                    body = "在首页解析视频后，选择清晰度即可加入下载队列。\n下载在后台进行，完成后可在文件管理中找到。",
+                    body = "在首页解析视频后，选择清晰度即可加入下载队列。",
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .widthIn(max = Layout.maxContentWidth)
@@ -243,6 +245,7 @@ private fun DownloadRow(
     onOpenTranscribe: (bvid: String, partId: Long) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     val failure = failureErrorOf(row.state, row.errorText)
     // 转写用的音频任务 taskId 固定为 `audio-{bvid}-{partId}`；下载完成后给出直接的
     // 「去转写」入口，避免用户以为下载完就自动开始转写/解析。
@@ -293,7 +296,7 @@ private fun DownloadRow(
                 modifier = Modifier
                     .weight(1f)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(Radius.pill)),
+                    .clip(VariableCornerShape(Radius.pill)),
                 color = progressColorFor(row.state),
                 trackColor = extra.hairline,
             )
@@ -335,16 +338,7 @@ private fun DownloadRow(
             color = extra.textTertiary,
         )
 
-        if (row.state == DownloadState.COMPLETED && audioTarget != null) {
-            // 转写音频是中间产物，直接展示 /data/user/0/... 缓存路径对用户没有意义，
-            // 写清楚它接下来要干什么、什么时候清理更有序。
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                text = "已缓存，用于转写；受「保留临时文件」设置控制",
-                style = MaterialTheme.typography.labelSmall,
-                color = extra.textTertiary,
-            )
-        } else if (row.state == DownloadState.COMPLETED && row.targetPath.isNotBlank()) {
+        if (row.state == DownloadState.COMPLETED && row.targetPath.isNotBlank()) {
             Spacer(Modifier.height(Space.xs))
             Text(
                 text = row.targetPath,
@@ -385,6 +379,7 @@ private fun DownloadRow(
                 TextButton(
                     onClick = { onOpenTranscribe(audioTarget.first, audioTarget.second) },
                     enabled = !busy,
+                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
                     contentPadding = PaddingValues(horizontal = Space.md),
                 ) {
                     Text(
@@ -406,6 +401,7 @@ private fun DownloadRow(
                         }
                     },
                     enabled = !busy,
+                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
                     contentPadding = PaddingValues(horizontal = Space.md),
                 ) {
                     Text(

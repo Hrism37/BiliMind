@@ -2,14 +2,14 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.2，代码/测试基线 `f4c9578`）**：GitHub Actions 云编译通过（`assembleDebug assembleRelease` + `unit-tests`，**719 个 JVM 单测全绿**，见 [测试报告](docs/07-测试报告.md)），APK 已存档到 `/sdcard/DSH/BiliMind/release/`：release APK 2,405,135 字节（R8 混淆 + 资源压缩 + 项目密钥 v2 签名）与 debug APK 23,919,065 字节均可安装，详见 [v0.1.2 发布说明](docs/release-notes-v0.1.2.md)。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.1.2 变更**：修复「音频下载完成后无法云端转写/总结」（准备任务改为应用级生命周期 `PrepareTaskManager`、失败不再误删已下载音频、DeepSeek 流式请求 Content-Type 修正为 application/json 消除 HTTP 415），总结页缺转写稿时给「开始转写并总结」主操作，下载页音频行给「去转写」入口；平板 ≥840dp 自适应左侧 `NavigationRail`，补充 heading 语义与 12sp 最小标签字号。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供）、下载页不能新建任务、全套链路未在真机验证。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.2.0，2026-12-19）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，测试与产物信息见本版本 [发布说明](docs/release-notes-v0.2.0.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.2.0 变更**：① 修复音频提取 35% 卡死（增加解码/提取超时与进度上报，MP4/AAC 失败时回退系统 MediaExtractor/MediaCodec 通用解码，并修复采样率变化时的重采样错误）与流式输出中断（SSE 多行 data 拼接、流结束无终态时给出明确错误）；② UI/UX 大换新：黑白灰 + 科技蓝、跟随系统/AMOLED、全局**变曲率圆角**、去掉说明性灰字、13 寸平板大按钮与宽屏双栏；③ 快捷磁贴改为应用内悬浮卡片，剪贴板链接弹确认（解析 / 仅转文字不解析 / 否）；④ 支持 B 站链接与任意 http(s) 直链音视频（MP4/MP3/M4A/WebM 等，系统解码兜底）；⑤ 下载并发 1–32，模型选择器可展开/收起，设置可清空历史（转写稿 + 总结 + 对话）；⑥ 转写/总结/解析完成后发通知，后台前台服务实时进度，可选 Shizuku 保活，完成通知 1 分钟内未回到前台（含小窗）则结束进程；打开 App 自动续接未完成总结；⑦ 仅转文字完成后支持导出 TXT / DOCX。v0.1.2 已修复「音频下载完成后无法云端转写/总结」（`PrepareTaskManager` 应用级生命周期、失败不误删音频、DeepSeek 流式 Content-Type 正确）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / RAG 对话 → 阅读导出）已装配。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（不提供本地模型下载入口）、下载页不能新建任务、全套链路未在真机验证。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
 ## 1. 核心流程
 
 ```
-B站链接（首页输入 / 粘贴 / Quick Settings 磁贴 / 系统分享）
+B站链接或任意 http(s) 直链音视频（首页输入 / 粘贴 / Quick Settings 磁贴悬浮卡片 / 系统分享）
    │
    ▼
 链接解析（BV / AV / b23.tv / 多 P；WBI 签名；view + playurl 接口）
@@ -21,15 +21,15 @@ B站链接（首页输入 / 粘贴 / Quick Settings 磁贴 / 系统分享）
 字幕优先：尝试获取字幕轨道 ──成功──▶ 字幕转写稿落库（标注来源=字幕）
    │ 失败 / 无字幕（或需要登录）
    ▼
-音频提取：下载音频流（单流）→ 自研 fMP4 demux → MediaCodec AAC 解码
-          → 加窗 sinc 重采样为 16kHz mono PCM16 WAV → 能量端点切段
+音频提取：下载音频流 → 自研 fMP4 demux + MediaCodec AAC 解码（失败或非 MP4 格式时
+          回退系统 MediaExtractor/MediaCodec）→ 加窗 sinc 重采样为 16kHz mono PCM16 WAV → 能量端点切段
    │
    ▼
 ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 2s 重叠）
           或 SenseVoice 本地（需自备 sherpa-onnx 运行时与模型，见第 2 节）
    │
    ▼
-转写阅读页（搜索高亮、字号行距、阅读位置；导出 TXT / SRT / VTT）
+转写阅读页（搜索高亮、字号行距、阅读位置；导出 TXT / DOCX / SRT / VTT）
    │
    ├──「AI 智能解析」模式──▶ AI 总结（Map-Reduce：分块摘要 → Reduce；防幻觉提示词）
    │
@@ -52,14 +52,14 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 
 | 模块 | 功能 | 状态 |
 |---|---|---|
-| `feature:home` | 首页：链接输入、行内粘贴、解析模式二选一（仅转文字 / AI 智能解析）、最近处理列表 | ✅（首页磁铁动画经用户澄清「磁铁就是磁贴」不实施，见 `docs/05` 规划） |
-| Quick Settings 磁贴（`:app`） | 下拉磁贴读取剪贴板：`ValidLink` 直接跳转解析、`Suspicious` 预填输入框、`NoLink` 提示；`TileTapController` 处理等待窗口焦点与预填 nonce | ✅ |
+| `feature:home` | 首页：链接输入、行内粘贴、解析模式二选一（仅转文字 / AI 智能解析）、最近处理列表；13 寸平板双栏布局 | ✅（首页磁铁动画经用户澄清「磁铁就是磁贴」不实施，见 `docs/05` 规划） |
+| Quick Settings 磁贴（`:app`） | 下拉磁贴点击后打开应用内悬浮卡片（`TileOverlayActivity`）读取剪贴板：`ValidLink` 弹「解析 / 仅转文字不解析 / 否」确认卡、`Suspicious` 预填输入框、`NoLink` 提示；主界面返回前台也检查剪贴板并去重弹同一确认框 | ✅ |
 | 系统分享入口（`:app`） | 接收 `SEND text/plain`，带入链接 | ✅ |
 | `feature:parse` | 链接校验、解析后的视频详情、分 P 选择、解析模式提示 | ✅ |
-| `data:parser` | BV/AV/b23 链接解析、多 P 识别、WBI 签名、view/playurl 请求、字幕轨道获取 | ✅ 解析逻辑与单测；Cookie 由「设置 → B 站 Cookie」提供（`SecretBackedCookieProvider`，Keystore 加密落盘）；⚠️ 未配置 Cookie 时为匿名请求，字幕常需登录而回退 ASR |
+| `data:parser` | BV/AV/b23 链接解析、多 P 识别、WBI 签名、view/playurl 请求、字幕轨道获取；任意 http(s) 直链音视频（`DirectMediaLinkParser`，稳定哈希 bvid，进程内缓存直链，重启后需重新解析） | ✅ 解析逻辑与单测；Cookie 由「设置 → B 站 Cookie」提供（`SecretBackedCookieProvider`，Keystore 加密落盘）；⚠️ 未配置 Cookie 时为匿名请求，字幕常需登录而回退 ASR |
 | `data:download` | 单视频分块并发 Range 下载、Range 探测、断点续传（`.part` 文件 + 进度库）、暂停/继续/取消、直链过期 401/403 刷新回调 | ✅ 引擎已装配（`AppGraph.downloadEngine`），转写音频下载走其分块并发 + 仅 Wi-Fi 校验；下载页用户动作经 `EngineBackedDownloadRepository` 路由到引擎；**支持跨进程续传**：进程重启后任务重置为暂停，点「继续」由 `DownloadRepository.loadSpec` 读回入队时持久化的 url / 脱敏 headers / 块数 / 并发，按 `.part` 断点续传（仅任务记录被删或损坏时如实提示重新添加） |
 | `feature:download` | 下载任务列表：状态胶囊、阶段指示、进度/速度/ETA、模式与分块信息、失败重试/删除、恢复未完成任务 | ✅ 页面现在经引擎执行暂停/继续/重试/取消/删除（引擎 abort 协程并清理 `.part`）；⚠️ 页面不提供「新建下载任务」入口，任务由转写流程创建 |
-| `data:media` | 自研 fMP4 demux（box 解析、moov/mdat、64 位 largesize、AAC 帧提取）→ MediaCodec AAC 解码 → 加窗 sinc 抗混叠重采样（Hann 窗）→ 16k mono PCM16 WAV → 能量端点切段 | ✅ 已接入转写管线；真实样本 demux/解码待真机 |
+| `data:media` | 自研 fMP4 demux（box 解析、moov/mdat、64 位 largesize、AAC 帧提取）→ MediaCodec AAC 解码 → 加窗 sinc 抗混叠重采样（Hann 窗）→ 16k mono PCM16 WAV → 能量端点切段；MP4/AAC 失败或直链为 MP3/WebM/MKV/FLAC/WAV 时回退系统 MediaExtractor/MediaCodec（`PlatformAudioExtractor`）；提取/解码带进度与 120s 无事件超时 | ✅ 已接入转写管线；真实样本 demux/解码待真机 |
 | `data:asr` | ASR 配置、provider 工厂、时间戳合并、DeepSeek 云端 ASR（`/v1/tools/asr`，multipart `file`，≤120s、≤8MiB、180s 超时）、SenseVoice 反射桥接与本地 provider | ✅ DeepSeek；⚠️ 本地 SenseVoice 失败时按 `autoFallbackToAsr` 自动回退 DeepSeek 云端（`TranscribeCoordinator`）；🟡/🔴 SenseVoice 运行时与模型：**未打包 sherpa-onnx 与模型、无模型下载入口**，本地引擎会返回「本地语音识别组件未集成」 |
 | `data:llm`（OpenAI 兼容） | OpenAI 兼容 / DeepSeek provider：流式 SSE 与非流式、`stream_options.include_usage`、超时 1s–300s 钳制、错误映射 | ✅ |
 | `data:llm`（总结） | Map-Reduce 总结（`MAX_CHUNK_CHARS=2000`、`CHUNK_OVERLAP_CHARS=200`，默认上下文 32k、安全系数 0.6），笔记仍超限时树形合并；防幻觉提示词；章节结构（概述等） | ✅ |
@@ -68,10 +68,10 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 | `data:llm`（WorkBuddy） | 非官方客户端协议：OAuth 三步、token 刷新、模型目录、SSE 流式、`stream=false` 在 provider 内聚合、错误码映射 | ⚠️ 协议层与单测已完成，OAuth 账号登录/轮询/退出已接入「设置 → WorkBuddy 账号」；仍属**非官方客户端协议**，存在账号风控与合规风险（见 5.3），未知 providerId 不会被静默回落 |
 | `feature:summary` | 总结页：生成/失败重试/重新生成（二次确认覆盖）、流式输出、章节折叠、复制全文、可选中复制 | ✅ |
 | `feature:chat` | 对话页：消息流、引用 chip（可点击 seek 到时间戳）、失败重试、清空二次确认、底部输入（最多 4 行）+ 发送/停止、复制引用 | ✅（点击跳转能否定位取决于转写是否有真实时间戳） |
-| `feature:transcript` | 阅读页：搜索结果高亮与上下导航、字号/行距/段距调整、阅读位置记忆、复制全文、导出 TXT / SRT / VTT（经系统分享） | ✅；⚠️ SRT/VTT 仅当转写为真实句级时间戳时可用，否则菜单禁用并提示 |
+| `feature:transcript` | 阅读页：搜索结果高亮与上下导航、字号/行距/段距调整、阅读位置记忆、复制全文、导出 TXT / DOCX（SAF `CreateDocument`）/ SRT / VTT（经系统分享） | ✅；⚠️ SRT/VTT 仅当转写为真实句级时间戳时可用，否则菜单禁用并提示 |
 | `feature:library` | 资料库：标题/UP 主搜索、状态筛选、排序（最近/标题/时长）、封面、状态胶囊、空态与清除筛选 | ✅ |
 | `feature:models` | 模型管理：新增/编辑/删除（二次确认）、设为总结/对话默认、密钥状态显示与修改、连接测试面板 | ✅ 管理；✅ 连接测试已接入真实探测（`ConnectionTestingAiModelRepository` 装饰器 → `ConnectionTester`：URL/网络/鉴权/模型/文本/流式 6 项，`allPassed` 不含流式项，面板把流式标为「不计入整体结论」） |
-| `feature:settings` | 外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、自动回退 ASR、保留临时文件、默认 ASR 引擎、默认总结/对话模型、下载并发 1–8、分块大小 1/2/4/8 MiB、仅 Wi-Fi、**B 站 Cookie**、**WorkBuddy 账号授权**、隐私说明、关于 | ✅ 设置读写；⚠️ 仅凭单测与静态检查验证，未在真机逐项走查 |
+| `feature:settings` | 外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、自动回退 ASR、保留临时文件、默认 ASR 引擎、默认总结/对话模型（选择器可展开/收起）、下载并发 1–32、分块大小 1/2/4/8 MiB、仅 Wi-Fi、清空历史（转写稿 + 总结 + 对话）、**B 站 Cookie**、**WorkBuddy 账号授权**、Shizuku 可选保活、隐私说明、关于 | ✅ 设置读写；⚠️ 仅凭单测与静态检查验证，未在真机逐项走查 |
 | 数据层 | Room（12 实体，迁移策略）、DataStore 偏好、读取位置存储 | ✅ |
 | 安全 | AndroidKeyStore 生成 AES 密钥，AES/GCM/NoPadding 加密，密文 `base64(iv):base64(cipher)` 存 app 私有 SharedPreferences | ✅（真机锁屏/迁移行为待验证） |
 

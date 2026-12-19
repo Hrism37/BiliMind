@@ -28,4 +28,8 @@ interface SummaryDao {
 
     @Query("DELETE FROM summaries WHERE videoId = :videoId")
     suspend fun delete(videoId: String)
+
+    /** 清空全部 AI 总结，供「清空历史」使用。 */
+    @Query("DELETE FROM summaries")
+    suspend fun deleteAll()
 }

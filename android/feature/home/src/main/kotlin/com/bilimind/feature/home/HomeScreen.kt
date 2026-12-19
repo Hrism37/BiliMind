@@ -1,5 +1,6 @@
 package com.bilimind.feature.home
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -16,10 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -68,7 +71,10 @@ import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.IconSize
+import com.bilimind.core.ui.theme.Layout
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
@@ -177,6 +183,8 @@ fun HomeScreen(
         }
     }
 
+    val isExpanded = rememberIsExpandedLayout()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -204,90 +212,88 @@ fun HomeScreen(
                     }
                 },
             )
-            ReadingColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = Space.xxl),
+            if (isExpanded) {
+                // 宽屏（平板/折叠屏展开）：左侧输入、右侧历史，双栏并行利用横向空间。
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = Layout.tabletGutter),
                 ) {
-                    item(key = "editor") {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(end = Space.xl),
+                    ) {
                         HomeEditor(
                             input = input,
                             inputError = inputError.ifEmpty { null },
                             mode = state.mode,
                             onInputChange = {
                                 input = it
-                                // 用户开始改输入就撤掉上一次的错误提示，避免旧错误挂在新内容旁边。
                                 if (inputError.isNotEmpty()) inputError = ""
                             },
                             onPaste = handlePaste,
                             onSelectMode = onSelectMode,
                             onSubmit = handleSubmit,
                         )
-                    }
-
-                    val error = state.error
-                    if (error != null) {
-                        item(key = "error") {
-                            HomeErrorBlock(
-                                error = error,
-                                onDismiss = onDismissError,
-                            )
+                        val error = state.error
+                        if (error != null) {
+                            HomeErrorBlock(error = error, onDismiss = onDismissError)
                         }
                     }
-
-                    item(key = "recent-label") {
+                    Column(modifier = Modifier.weight(1.1f).padding(start = Space.xl)) {
                         SectionLabel(
                             text = "最近处理",
-                            modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                            modifier = Modifier.padding(top = Space.lg, bottom = Space.xs),
                         )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = Space.xxl),
+                        ) {
+                            recentListItems(state, onOpenVideo, onRequestDelete)
+                        }
                     }
-
-                    when {
-                        state.loading && state.videos.isEmpty() -> {
-                            item(key = "loading") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = Space.xxl),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.primary,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
+                }
+            } else {
+                ReadingColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = Space.xxl),
+                    ) {
+                        item(key = "editor") {
+                            HomeEditor(
+                                input = input,
+                                inputError = inputError.ifEmpty { null },
+                                mode = state.mode,
+                                onInputChange = {
+                                    input = it
+                                    // 用户开始改输入就撤掉上一次的错误提示，避免旧错误挂在新内容旁边。
+                                    if (inputError.isNotEmpty()) inputError = ""
+                                },
+                                onPaste = handlePaste,
+                                onSelectMode = onSelectMode,
+                                onSubmit = handleSubmit,
+                            )
+                        }
+                        val error = state.error
+                        if (error != null) {
+                            item(key = "error") {
+                                HomeErrorBlock(error = error, onDismiss = onDismissError)
                             }
                         }
-
-                        state.videos.isEmpty() -> {
-                            item(key = "empty") {
-                                EmptyState(
-                                    title = "还没有处理记录",
-                                    body = "粘贴一个 B站链接，解析过的视频会出现在这里。",
-                                )
-                            }
+                        item(key = "recent-label") {
+                            SectionLabel(
+                                text = "最近处理",
+                                modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                            )
                         }
-
-                        else -> {
-                            itemsIndexed(
-                                items = state.videos,
-                                key = { _, video -> video.bvid },
-                            ) { index, video ->
-                                RecentVideoRow(
-                                    video = video,
-                                    onClick = { onOpenVideo(video.bvid) },
-                                    onLongClick = { onRequestDelete(video) },
-                                )
-                                if (index < state.videos.lastIndex) {
-                                    HairlineDivider()
-                                }
-                            }
-                        }
+                        recentListItems(state, onOpenVideo, onRequestDelete)
                     }
                 }
             }
@@ -300,6 +306,52 @@ fun HomeScreen(
             onDismiss = onCancelDelete,
             onConfirm = onConfirmDelete,
         )
+    }
+}
+
+/** 「最近处理」列表项：窄屏接在输入区下方，宽屏放在右侧栏，共用同一份渲染逻辑。 */
+private fun LazyListScope.recentListItems(
+    state: HomeUiState,
+    onOpenVideo: (videoId: String) -> Unit,
+    onRequestDelete: (video: VideoInfo) -> Unit,
+) {
+    when {
+        state.loading && state.videos.isEmpty() -> {
+            item(key = "loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Space.xxl),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+        state.videos.isEmpty() -> {
+            item(key = "empty") {
+                EmptyState(title = "还没有处理记录", body = null)
+            }
+        }
+        else -> {
+            itemsIndexed(
+                items = state.videos,
+                key = { _, video -> video.bvid },
+            ) { index, video ->
+                RecentVideoRow(
+                    video = video,
+                    onClick = { onOpenVideo(video.bvid) },
+                    onLongClick = { onRequestDelete(video) },
+                )
+                if (index < state.videos.lastIndex) {
+                    HairlineDivider()
+                }
+            }
+        }
     }
 }
 
@@ -320,13 +372,14 @@ private fun HomeEditor(
     onSubmit: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = Space.lg),
     ) {
         Text(
-            text = "解析一个视频",
+            text = "粘贴链接",
             style = MaterialTheme.typography.headlineSmall,
             color = extra.textPrimary,
         )
@@ -344,7 +397,7 @@ private fun HomeEditor(
                 textStyle = MaterialTheme.typography.bodyMedium,
                 placeholder = {
                     Text(
-                        text = "粘贴 B站链接、BV 号或分享文案",
+                        text = "B站链接、音频/视频直链或 BV 号",
                         style = MaterialTheme.typography.bodyMedium,
                         color = extra.textTertiary,
                         maxLines = 1,
@@ -354,7 +407,7 @@ private fun HomeEditor(
                 isError = inputError != null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                shape = RoundedCornerShape(Radius.md),
+                shape = VariableCornerShape(Radius.md),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = extra.textPrimary,
                     unfocusedTextColor = extra.textPrimary,
@@ -398,7 +451,6 @@ private fun HomeEditor(
             ModeOption(
                 modifier = Modifier.weight(1f),
                 label = parseModeLabel(ParseMode.TEXT_ONLY),
-                description = parseModeDescription(ParseMode.TEXT_ONLY),
                 selected = mode == ParseMode.TEXT_ONLY,
                 // 仅转文字始终是中性胶囊：它不是「更智能」的那个选项，磁石青留给 AI 模式与选中勾。
                 tone = PillTone.NEUTRAL,
@@ -407,7 +459,6 @@ private fun HomeEditor(
             ModeOption(
                 modifier = Modifier.weight(1f),
                 label = parseModeLabel(ParseMode.AI),
-                description = parseModeDescription(ParseMode.AI),
                 selected = mode == ParseMode.AI,
                 tone = if (mode == ParseMode.AI) PillTone.ACCENT else PillTone.NEUTRAL,
                 onClick = { onSelectMode(ParseMode.AI) },
@@ -421,8 +472,8 @@ private fun HomeEditor(
             enabled = input.isNotBlank(),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(Radius.lg),
+                .height(adaptive.buttonMinHeight),
+            shape = VariableCornerShape(Radius.lg),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -447,7 +498,6 @@ private fun HomeEditor(
 @Composable
 private fun ModeOption(
     label: String,
-    description: String,
     selected: Boolean,
     tone: PillTone,
     onClick: () -> Unit,
@@ -456,14 +506,13 @@ private fun ModeOption(
     val extra = LocalBiliMindExtra.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(Radius.md))
+            .clip(VariableCornerShape(Radius.md))
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
                 onClick = onClick,
             )
             .padding(vertical = Space.xs),
-        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -479,11 +528,6 @@ private fun ModeOption(
                 )
             }
         }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (selected) extra.textSecondary else extra.textTertiary,
-        )
     }
 }
 
@@ -547,7 +591,7 @@ private fun RecentCover(coverUrl: String?, durationMs: Long) {
     Box(
         modifier = Modifier
             .size(width = 96.dp, height = 54.dp)
-            .clip(RoundedCornerShape(Radius.sm))
+            .clip(VariableCornerShape(Radius.sm))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
@@ -578,7 +622,7 @@ private fun RecentCover(coverUrl: String?, durationMs: Long) {
                     .padding(Space.xs)
                     .background(
                         color = Color.Black.copy(alpha = 0.62f),
-                        shape = RoundedCornerShape(Radius.sm),
+                        shape = VariableCornerShape(Radius.sm),
                     )
                     .padding(horizontal = Space.xs, vertical = 1.dp),
             )

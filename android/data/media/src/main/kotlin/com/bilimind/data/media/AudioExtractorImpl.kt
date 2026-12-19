@@ -18,6 +18,7 @@ import com.bilimind.data.media.audio.WavWriter
 import com.bilimind.data.media.decode.AacDecoder
 import com.bilimind.data.media.demux.Mp4Demuxer
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -48,7 +49,7 @@ import kotlinx.coroutines.withContext
 class AudioExtractorImpl(
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
     private val decoder: AacDecoder = AacDecoder(dispatchers),
-) : AudioExtractor {
+) : ProgressAudioExtractor {
 
     /**
      * 把视频/音频容器里的音轨提取成 16kHz 单声道 WAV。
@@ -59,12 +60,33 @@ class AudioExtractorImpl(
      * @return 生成的 WAV 绝对路径。
      */
     override suspend fun extract(videoPath: String, outDir: String): AppResult<String> =
-        withContext(dispatchers.io) {
-            appRunCatchingAs(
-                code = ErrorCode.AUDIO_EXTRACT_FAILED,
-                userMessage = "音频提取失败",
-                retryable = false,
-            ) {
+        extractWithProgress(videoPath, outDir, onProgress = {})
+
+    override suspend fun extractWithProgress(
+        videoPath: String,
+        outDir: String,
+        onProgress: (Int) -> Unit,
+        timeoutMs: Long,
+    ): AppResult<String> = withContext(dispatchers.io) {
+        appRunCatchingAs(
+            code = ErrorCode.AUDIO_EXTRACT_FAILED,
+            userMessage = "音频提取失败",
+            retryable = false,
+        ) {
+            // 超时与外部取消都在这里生效：超时抛可读中文 AppError，
+            // 取消以 CancellationException 透传（appRunCatchingAs 不吞取消）。
+            withExtractionTimeout(timeoutMs) {
+                extractInternal(videoPath, outDir, onProgress)
+            }
+        }
+    }
+
+    private suspend fun extractInternal(
+        videoPath: String,
+        outDir: String,
+        onProgress: (Int) -> Unit,
+    ): String {
+                runCatching { onProgress(0) }
                 val source = File(videoPath)
                 if (!source.isFile || source.length() <= 0L) {
                     throw appError(
@@ -94,67 +116,16 @@ class AudioExtractorImpl(
                     )
                 }
 
-                val demux = Mp4Demuxer.demux(source)
-                AppLogger.i(
-                    TAG,
-                    "源音轨 ${demux.sampleRate}Hz/${demux.channelCount}ch，" +
-                        "${demux.frames.size} 帧 / ${demux.durationMs}ms",
-                )
-
-                WavWriter.open(
-                    file = temp,
-                    sampleRate = AudioResampler.TARGET_SAMPLE_RATE,
-                    channelCount = 1,
-                ).use { sink ->
-                    // 重采样器跨 chunk 复用：解码器按任意大小吐块，
-                    // 每块独立重采样会在块边界产生不连续（听感上是规律的「咔哒」）。
-                    val resampler = AudioResampler.StreamingResampler(
-                        inputRate = demux.sampleRate,
-                        outputRate = AudioResampler.TARGET_SAMPLE_RATE,
-                    )
-                    var decodedBlocks = 0
-
-                    decoder.decode(source, demux) { chunk ->
-                        // MediaCodec 的输出采样率可能与 ASC 声明不同（SBR 会翻倍），
-                        // 以回调给的为准；这里若与 demux 声明不一致，重采样器必须重建，
-                        // 否则比例算错，整段音高会跑偏。
-                        if (chunk.sampleRate != demux.sampleRate && decodedBlocks == 0) {
-                            AppLogger.w(
-                                TAG,
-                                "解码器输出 ${chunk.sampleRate}Hz 与 ASC ${demux.sampleRate}Hz 不一致，按输出为准",
-                            )
-                        }
-                        val resamplerForChunk =
-                            if (chunk.sampleRate == demux.sampleRate) {
-                                resampler
-                            } else {
-                                AudioResampler.StreamingResampler(
-                                    inputRate = chunk.sampleRate,
-                                    outputRate = AudioResampler.TARGET_SAMPLE_RATE,
-                                )
-                            }
-                        val mono = AudioResampler.downmixToMono(
-                            chunk.samples,
-                            chunk.channelCount,
-                            DOWNMIX_MODE,
-                        )
-                        val resampled = resamplerForChunk.feed(mono)
-                        if (resampled.isNotEmpty()) {
-                            sink.append(AudioResampler.pcm16(resampled))
-                        }
-                        decodedBlocks += 1
-                        // 长音频提取可能几十秒，这里给取消一个明确的响应点。
-                        currentCoroutineContext().ensureActive()
-                    }
-                    // 收尾：滤波器有半宽群延迟，不冲刷会丢掉最后半毫秒。
-                    val tail = resampler.finish()
-                    if (tail.isNotEmpty()) {
-                        sink.append(AudioResampler.pcm16(tail))
-                    }
-                    AppLogger.i(
-                        TAG,
-                        "提取完成：$decodedBlocks 块 / ${sink.durationMs}ms / ${sink.bytesWritten}B",
-                    )
+                try {
+                    extractMp4Aac(source, temp, onProgress)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // 内置 demux 只支持 MP4/fMP4 + AAC。直链输入还可能是 MP3、WebM、MKV、
+                    // FLAC、WAV 等，回退到系统 MediaExtractor/MediaCodec 通用解码。
+                    AppLogger.w(TAG, "内置 MP4/AAC 提取失败，改用系统媒体解码 kind=${e.javaClass.simpleName}")
+                    temp.delete()
+                    PlatformAudioExtractor.extractToWav(source, temp, onProgress)
                 }
 
                 // 空产物是「成功了但什么也没有」，必须当失败报出去，
@@ -181,9 +152,85 @@ class AudioExtractorImpl(
                         "temp=${temp.name} target=${target.name}",
                     )
                 }
-                target.absolutePath
+                runCatching { onProgress(100) }
+                return target.absolutePath
+    }
+
+    /** 原 B站 / MP4 路径：Mp4Demuxer → AacDecoder → 重采样 → WAV。 */
+    private suspend fun extractMp4Aac(
+        source: File,
+        temp: File,
+        onProgress: (Int) -> Unit,
+    ) {
+        val demux = Mp4Demuxer.demux(source)
+        AppLogger.i(
+            TAG,
+            "源音轨 ${demux.sampleRate}Hz/${demux.channelCount}ch，" +
+                "${demux.frames.size} 帧 / ${demux.durationMs}ms",
+        )
+
+        WavWriter.open(
+            file = temp,
+            sampleRate = AudioResampler.TARGET_SAMPLE_RATE,
+            channelCount = 1,
+        ).use { sink ->
+            // 重采样器跨 chunk 复用：解码器按任意大小吐块，
+            // 每块独立重采样会在块边界产生不连续（听感上是规律的「咔哒」）。
+            var resampler = AudioResampler.StreamingResampler(
+                inputRate = demux.sampleRate,
+                outputRate = AudioResampler.TARGET_SAMPLE_RATE,
+            )
+            var resamplerRate = demux.sampleRate
+            var decodedBlocks = 0
+
+            decoder.decode(
+                file = source,
+                demux = demux,
+                onProgress = { fed, total ->
+                    runCatching { onProgress(extractionPercent(fed, total)) }
+                },
+            ) { chunk ->
+                // MediaCodec 的输出采样率可能与 ASC 声明不同（SBR 会翻倍），
+                // 以回调给的为准；采样率变化时重建重采样器，否则整段音高会跑偏。
+                if (chunk.sampleRate != resamplerRate) {
+                    if (decodedBlocks == 0 && chunk.sampleRate != demux.sampleRate) {
+                        AppLogger.w(
+                            TAG,
+                            "解码器输出 ${chunk.sampleRate}Hz 与 ASC ${demux.sampleRate}Hz 不一致，按输出为准",
+                        )
+                    }
+                    val tail = resampler.finish()
+                    if (tail.isNotEmpty()) sink.append(AudioResampler.pcm16(tail))
+                    resampler = AudioResampler.StreamingResampler(
+                        inputRate = chunk.sampleRate,
+                        outputRate = AudioResampler.TARGET_SAMPLE_RATE,
+                    )
+                    resamplerRate = chunk.sampleRate
+                }
+                val mono = AudioResampler.downmixToMono(
+                    chunk.samples,
+                    chunk.channelCount,
+                    DOWNMIX_MODE,
+                )
+                val resampled = resampler.feed(mono)
+                if (resampled.isNotEmpty()) {
+                    sink.append(AudioResampler.pcm16(resampled))
+                }
+                decodedBlocks += 1
+                // 长音频提取可能几十秒，这里给取消一个明确的响应点。
+                currentCoroutineContext().ensureActive()
             }
+            // 收尾：滤波器有半宽群延迟，不冲刷会丢掉最后半毫秒。
+            val tail = resampler.finish()
+            if (tail.isNotEmpty()) {
+                sink.append(AudioResampler.pcm16(tail))
+            }
+            AppLogger.i(
+                TAG,
+                "提取完成：$decodedBlocks 块 / ${sink.durationMs}ms / ${sink.bytesWritten}B",
+            )
         }
+    }
 
     /**
      * 把一条音频按能量门限切成若干段，每段写一个独立 WAV。

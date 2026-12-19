@@ -46,6 +46,14 @@ interface TranscriptDao {
     @Query("DELETE FROM transcripts WHERE videoId = :videoId")
     suspend fun deleteTranscriptsOfVideo(videoId: String)
 
+    /** 清空全部转写片段（子表先删，避免外键约束）。 */
+    @Query("DELETE FROM transcript_segments")
+    suspend fun deleteAllSegments()
+
+    /** 清空全部转写头信息，供「清空历史」使用。 */
+    @Query("DELETE FROM transcripts")
+    suspend fun deleteAllTranscripts()
+
     /**
      * 关键词检索。
      *

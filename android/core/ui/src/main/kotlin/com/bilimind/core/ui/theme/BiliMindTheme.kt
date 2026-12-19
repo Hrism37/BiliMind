@@ -2,7 +2,6 @@ package com.bilimind.core.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -38,6 +37,9 @@ data class BiliMindExtraColors(
     val successContainer: Color = Color.Transparent,
     val warningContainer: Color = Color.Transparent,
     val dangerContainer: Color = Color.Transparent,
+    // 科技蓝浅调 / 次级容器，追加在末尾保持旧构造兼容。
+    val accentBright: Color = Color(0xFF3D7EFF),
+    val surfaceMuted: Color = Color(0xFFF0F3F7),
 )
 
 val LocalBiliMindExtra = staticCompositionLocalOf {
@@ -51,9 +53,11 @@ val LocalBiliMindExtra = staticCompositionLocalOf {
         danger = Palette.Danger,
         biliPink = Palette.BiliPink,
         isAmoled = false,
-        successContainer = Color(0xFFE7F5EC),
+        successContainer = Color(0xFFEAF1FF),
         warningContainer = Color(0xFFFDF3DC),
         dangerContainer = Color(0xFFFBEAE8),
+        accentBright = Palette.MagnetBrightLight,
+        surfaceMuted = Palette.SurfaceMuted,
     )
 }
 
@@ -61,14 +65,16 @@ private val LightScheme = lightColorScheme(
     primary = Palette.MagnetLight,
     onPrimary = Color.White,
     primaryContainer = Palette.MagnetContainerLight,
-    onPrimaryContainer = Color(0xFF00363B),
-    secondary = Palette.Slate,
+    onPrimaryContainer = Palette.MagnetLight,
+    secondary = Palette.MagnetBrightLight,
     onSecondary = Color.White,
+    secondaryContainer = Palette.MagnetContainerLight,
+    onSecondaryContainer = Palette.MagnetLight,
     background = Palette.Paper,
     onBackground = Palette.Ink,
     surface = Palette.Surface,
     onSurface = Palette.Ink,
-    surfaceVariant = Color(0xFFF0F2F5),
+    surfaceVariant = Palette.SurfaceMuted,
     onSurfaceVariant = Palette.Slate,
     outline = Palette.Hairline,
     outlineVariant = Color(0xFFEDEFF2),
@@ -78,36 +84,39 @@ private val LightScheme = lightColorScheme(
 
 private val DarkScheme = darkColorScheme(
     primary = Palette.MagnetDark,
-    onPrimary = Color(0xFF00363B),
+    onPrimary = Color(0xFF0B1B2E),
     primaryContainer = Palette.MagnetContainerDark,
-    onPrimaryContainer = Palette.MagnetDark,
+    onPrimaryContainer = Palette.MagnetBrightDark,
     secondary = Palette.SlateDark,
-    onSecondary = Color(0xFF101216),
+    onSecondary = Color(0xFF101010),
+    secondaryContainer = Palette.MagnetContainerDark,
+    onSecondaryContainer = Palette.MagnetBrightDark,
     background = Palette.PaperDark,
     onBackground = Palette.InkDark,
     surface = Palette.SurfaceDark,
     onSurface = Palette.InkDark,
-    surfaceVariant = Color(0xFF23272D),
+    surfaceVariant = Palette.SurfaceMutedDark,
     onSurfaceVariant = Palette.SlateDark,
     outline = Palette.HairlineDark,
     outlineVariant = Color(0xFF1F232A),
     error = Palette.DangerDark,
     onError = Color(0xFF3B0907),
+    surfaceTint = Color.Transparent,
 )
 
 private val AmoledDarkScheme = DarkScheme.copy(
     background = Palette.PureBlack,
     surface = Palette.SurfaceAmoled,
-    surfaceVariant = Color(0xFF14161A),
+    surfaceVariant = Color(0xFF141414),
 )
 
-/** 圆角体系映射到 Material3 Shapes，保持与 [Radius] 一致的克制圆角。 */
+/** 变曲率圆角体系映射到 Material3 Shapes，替代普通圆弧圆角。 */
 private val BiliMindShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(20.dp),
+    extraSmall = VariableCornerShape(10.dp),
+    small = VariableCornerShape(14.dp),
+    medium = VariableCornerShape(18.dp),
+    large = VariableCornerShape(24.dp),
+    extraLarge = VariableCornerShape(30.dp),
 )
 
 /**
@@ -142,11 +151,12 @@ object Space {
     val huge = 48.dp
 }
 
-/** 圆角体系：克制，不用过度圆角。 */
+/** 圆角体系：偏饱满的变曲率圆角，统一走 [VariableCornerShape] 或 Material3 Shapes。 */
 object Radius {
-    val sm = 6.dp
-    val md = 10.dp
-    val lg = 14.dp
+    val sm = 10.dp
+    val md = 16.dp
+    val lg = 22.dp
+    val xl = 28.dp
     val pill = 999.dp
 }
 
@@ -177,9 +187,11 @@ fun BiliMindTheme(
         danger = if (dark) Palette.DangerDark else Palette.Danger,
         biliPink = Palette.BiliPink,
         isAmoled = dark && amoled,
-        successContainer = if (dark) Color(0xFF14301F) else Color(0xFFE7F5EC),
+        successContainer = if (dark) Palette.MagnetContainerDark else Palette.MagnetContainerLight,
         warningContainer = if (dark) Color(0xFF33280F) else Color(0xFFFDF3DC),
         dangerContainer = if (dark) Color(0xFF3A1816) else Color(0xFFFBEAE8),
+        accentBright = if (dark) Palette.MagnetBrightDark else Palette.MagnetBrightLight,
+        surfaceMuted = if (dark) Palette.SurfaceMutedDark else Palette.SurfaceMuted,
     )
 
     val view = LocalView.current
@@ -191,7 +203,15 @@ fun BiliMindTheme(
         }
     }
 
-    CompositionLocalProvider(LocalBiliMindExtra provides extra) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val adaptive = AdaptiveSizes(
+        isTablet = configuration.screenWidthDp >= Layout.tabletBreakpointDp ||
+            configuration.smallestScreenWidthDp >= Layout.tabletBreakpointDp,
+    )
+    CompositionLocalProvider(
+        LocalBiliMindExtra provides extra,
+        LocalAdaptiveSizes provides adaptive,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = BiliMindTypography,

@@ -59,4 +59,12 @@ interface ChatDao {
 
     @Query("DELETE FROM conversations WHERE sessionId = :sessionId")
     suspend fun deleteSession(sessionId: Long)
+
+    /** 清空全部聊天消息（子表先删，避免外键约束）。 */
+    @Query("DELETE FROM messages")
+    suspend fun deleteAllMessages()
+
+    /** 清空全部聊天会话，供「清空历史」使用。 */
+    @Query("DELETE FROM conversations")
+    suspend fun deleteAllConversations()
 }

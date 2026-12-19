@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
+import com.bilimind.core.common.history.HistoryCleaner
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.repo.AiModelRepository
 import com.bilimind.core.common.repo.DarkMode
@@ -56,6 +57,7 @@ class SettingsViewModel(
     private val aiModelRepository: AiModelRepository? = null,
     private val secretStore: SecretStore? = null,
     private val workBuddyAccountGateway: WorkBuddyAccountGateway? = null,
+    private val historyCleaner: HistoryCleaner? = null,
 ) : ViewModel() {
 
     private val _preferences = MutableStateFlow(UserPreferences())
@@ -105,6 +107,10 @@ class SettingsViewModel(
      */
     private val _cookieSavedTick = MutableStateFlow(0)
     val cookieSavedTick: StateFlow<Int> = _cookieSavedTick.asStateFlow()
+
+    /** 清空历史的结果提示。 */
+    private val _historyNotice = MutableStateFlow<String?>(null)
+    val historyNotice: StateFlow<String?> = _historyNotice.asStateFlow()
 
     /**
      * 本次页面会话是否已发起过保存/删除。
@@ -239,7 +245,7 @@ class SettingsViewModel(
     /**
      * 下载并发数。
      *
-     * 钳制在 1..8：下限 1 否则等于不下载；上限 8 是因为 B站有风控，再多只是自我限流。
+     * 钳制在 1..32：下限 1 否则等于不下载；上限 32 是协议与内存的安全边界。
      * 与 `DataStorePreferencesStore` 里的 `MIN_CONCURRENCY` / `MAX_CONCURRENCY` 一致——
      * 那两处常量是**读时兜底**，这里是**写时收口**，两边同值才不会出现
      * 「设置页显示 9、读回来却是 8」这种对不上的现象。
@@ -305,6 +311,26 @@ class SettingsViewModel(
     /** 用户关掉错误条。 */
     fun dismissError() {
         _error.value = null
+    }
+
+    fun clearHistory() {
+        val cleaner = historyCleaner
+        if (cleaner == null) {
+            _error.value = "清空历史未接入"
+            return
+        }
+        viewModelScope.launch {
+            when (val result = cleaner.clearHistory()) {
+                is AppResult.Success -> {
+                    _error.value = null
+                    _historyNotice.value = "已清空转写稿、AI 总结与对话记录"
+                }
+                is AppResult.Failure -> {
+                    _historyNotice.value = null
+                    _error.value = "清空历史失败：" + result.error.message
+                }
+            }
+        }
     }
 
     /** 用户重新编辑输入时收起上一次的 Cookie 回执。 */
@@ -696,8 +722,8 @@ class SettingsViewModel(
         /** 与 `DataStorePreferencesStore.MIN_CONCURRENCY` 同值：下限 1，否则完全不下载。 */
         const val MIN_CONCURRENCY = 1
 
-        /** 与 `DataStorePreferencesStore.MAX_CONCURRENCY` 同值：B站有风控，再多只是自我限流。 */
-        const val MAX_CONCURRENCY = 8
+        /** 与 `DataStorePreferencesStore.MAX_CONCURRENCY` 同值：上限 32 路。 */
+        const val MAX_CONCURRENCY = 32
 
         /** 与 `DataStorePreferencesStore.MIN_CHUNK_SIZE_BYTES` 同值：256 KiB。 */
         const val MIN_CHUNK_SIZE_BYTES = 256L * 1024L
@@ -732,6 +758,7 @@ class SettingsViewModelFactory(
     private val aiModelRepository: AiModelRepository? = null,
     private val secretStore: SecretStore? = null,
     private val workBuddyAccountGateway: WorkBuddyAccountGateway? = null,
+    private val historyCleaner: HistoryCleaner? = null,
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -744,6 +771,7 @@ class SettingsViewModelFactory(
             aiModelRepository = aiModelRepository,
             secretStore = secretStore,
             workBuddyAccountGateway = workBuddyAccountGateway,
+            historyCleaner = historyCleaner,
         ) as T
     }
 }

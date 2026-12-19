@@ -4,9 +4,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Download
@@ -21,9 +24,9 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -36,6 +39,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,11 +59,15 @@ import com.bilimind.app.BuildConfig
 import com.bilimind.app.R
 import com.bilimind.app.di.AppGraph
 import com.bilimind.app.tile.TileClipResult
+import com.bilimind.app.tile.TileOverlayBridge
 import com.bilimind.app.tile.TileRequest
+import com.bilimind.app.tile.TileClipboard
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.Radius
+import com.bilimind.core.ui.theme.VariableCornerShape
 import com.bilimind.feature.chat.ChatRoute
 import com.bilimind.feature.chat.ChatViewModel
 import com.bilimind.feature.chat.ChatViewModelFactory
@@ -132,6 +142,7 @@ fun BiliMindRoot(
     var homePrefill by remember { mutableStateOf<String?>(null) }
     var homePrefillNonce by remember { mutableLongStateOf(0L) }
     var tileDialogEvent by remember { mutableStateOf<TileRequest.Event?>(null) }
+    var clipboardDialogRaw by remember { mutableStateOf<String?>(null) }
 
     val tileEvent by tileRequests.collectAsStateWithLifecycle()
     LaunchedEffect(tileEvent?.id) {
@@ -144,6 +155,14 @@ fun BiliMindRoot(
                 navigateTab(BottomTab.Home)
             }
         }
+    }
+
+    // 悬浮窗（TileOverlayActivity）发出的导航请求：由这里统一 navigate 并消费。
+    val overlayRequest by TileOverlayBridge.requests.collectAsStateWithLifecycle()
+    LaunchedEffect(overlayRequest?.id) {
+        val request = overlayRequest ?: return@LaunchedEffect
+        TileOverlayBridge.consume(request.id)
+        navController.navigate(request.route)
     }
 
     tileDialogEvent?.let { event ->
@@ -159,6 +178,7 @@ fun BiliMindRoot(
                 onTileRequestConsumed(event.id)
                 tileDialogEvent = null
             },
+            shape = VariableCornerShape(Radius.lg),
             title = {
                 Text(
                     stringResource(
@@ -186,7 +206,7 @@ fun BiliMindRoot(
                         navigateTab(BottomTab.Home)
                     } else {
                         // 情况 A：确认是 B站链接 → 解析详情页（默认遵循上次模式）。
-                        navController.navigate(Routes.parse(raw, prefs.lastParseMode))
+                        navController.navigate(Routes.parse(raw, ParseMode.AI))
                     }
                 }) {
                     Text(
@@ -197,11 +217,70 @@ fun BiliMindRoot(
                 }
             },
             dismissButton = {
+                Row {
+                    if (!suspicious) {
+                        TextButton(onClick = {
+                            onTileRequestConsumed(event.id)
+                            tileDialogEvent = null
+                            navController.navigate(Routes.parse(raw, ParseMode.TEXT_ONLY))
+                        }) {
+                            Text("仅转文字")
+                        }
+                    }
+                    TextButton(onClick = {
+                        onTileRequestConsumed(event.id)
+                        tileDialogEvent = null
+                    }) {
+                        Text("否")
+                    }
+                }
+            },
+        )
+    }
+
+    // 打开应用（或切回前台）时读取一次剪贴板：发现链接时弹三选一确认框。
+    val clipboardPrefs = remember {
+        context.getSharedPreferences("bilimind_clipboard_prompt", Context.MODE_PRIVATE)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val raw = TileClipboard.readNow(context)
+                val result = TileClipboard.classify(raw)
+                val lastPrompted = clipboardPrefs.getString("last_prompted", null)
+                if (result is TileClipResult.ValidLink && result.raw != lastPrompted) {
+                    clipboardPrefs.edit().putString("last_prompted", result.raw).apply()
+                    clipboardDialogRaw = result.raw
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val clipboardRaw = clipboardDialogRaw
+    if (tileDialogEvent == null && clipboardRaw != null) {
+        AlertDialog(
+            onDismissRequest = { clipboardDialogRaw = null },
+            shape = VariableCornerShape(Radius.lg),
+            title = { Text("发现剪贴板链接") },
+            text = {
+                Text(clipboardRaw.take(160))
+            },
+            confirmButton = {
                 TextButton(onClick = {
-                    onTileRequestConsumed(event.id)
-                    tileDialogEvent = null
-                }) {
-                    Text(stringResource(R.string.tile_confirm_cancel))
+                    clipboardDialogRaw = null
+                    navController.navigate(Routes.parse(clipboardRaw, ParseMode.AI))
+                }) { Text("解析") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        clipboardDialogRaw = null
+                        navController.navigate(Routes.parse(clipboardRaw, ParseMode.TEXT_ONLY))
+                    }) { Text("仅转文字") }
+                    TextButton(onClick = { clipboardDialogRaw = null }) { Text("否") }
                 }
             },
         )
@@ -355,6 +434,7 @@ fun BiliMindRoot(
                         graph.aiModelRepository,
                         graph.secretStore,
                         graph.workBuddyAccountGateway,
+                        graph.historyCleaner,
                     ),
                 )
                 SettingsRoute(

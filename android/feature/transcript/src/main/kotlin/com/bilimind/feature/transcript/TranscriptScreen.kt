@@ -6,7 +6,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
+import com.bilimind.core.common.export.TranscriptDocumentExporter
 import com.bilimind.core.common.model.TranscriptSegment
 import com.bilimind.core.common.model.TranscriptSource
 import com.bilimind.core.common.model.TimestampType
@@ -68,14 +72,20 @@ import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SearchField
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.IconSize
+import com.bilimind.core.ui.theme.Layout
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.ReaderTokens
 import com.bilimind.core.ui.theme.Space
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 转写阅读页的 Route：只负责「订阅 ViewModel + 接线」，展示全部交给 [TranscriptScreen]。
@@ -167,6 +177,40 @@ fun TranscriptScreen(
     val extra = LocalBiliMindExtra.current
     val listState = rememberLazyListState()
     var menuExpanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var pendingExport by remember { mutableStateOf<PendingTranscriptExport?>(null) }
+
+    fun handleExportResult(uri: Uri?) {
+        val pending = pendingExport ?: return
+        pendingExport = null
+        if (uri == null) return
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                writeTranscriptDocument(context, uri, pending)
+            }
+            val label = when (pending.format) {
+                TranscriptExportFormat.TXT -> "TXT 文件"
+                TranscriptExportFormat.DOCX -> "DOCX 文档"
+            }
+            toast(context, if (ok) "已导出 $label" else "导出失败，请重试")
+        }
+    }
+
+    val txtExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(TranscriptDocumentExporter.TXT_MIME),
+    ) { uri -> handleExportResult(uri) }
+    val docxExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(TranscriptDocumentExporter.DOCX_MIME),
+    ) { uri -> handleExportResult(uri) }
+
+    fun requestExport(format: TranscriptExportFormat) {
+        val pending = state.toPendingExport(format) ?: return
+        pendingExport = pending
+        when (format) {
+            TranscriptExportFormat.TXT -> txtExportLauncher.launch(pending.fileName)
+            TranscriptExportFormat.DOCX -> docxExportLauncher.launch(pending.fileName)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -190,6 +234,8 @@ fun TranscriptScreen(
                         state = state,
                         context = context,
                         onDismiss = { menuExpanded = false },
+                        onExportTxt = { requestExport(TranscriptExportFormat.TXT) },
+                        onExportDocx = { requestExport(TranscriptExportFormat.DOCX) },
                     )
                 }
             },
@@ -231,15 +277,61 @@ fun TranscriptScreen(
     }
 }
 
+/** 可保存为文件的转写稿格式。 */
+private enum class TranscriptExportFormat(val extension: String) {
+    TXT("txt"),
+    DOCX("docx"),
+}
+
+/** 待写入 SAF 目标文件的导出内容。 */
+private data class PendingTranscriptExport(
+    val format: TranscriptExportFormat,
+    val title: String,
+    val body: String,
+    val fileName: String,
+)
+
+/** 只要有转写稿就可导出，不依赖 AI 总结或句级时间戳。 */
+private fun TranscriptUiState.toPendingExport(format: TranscriptExportFormat): PendingTranscriptExport? {
+    val transcript = transcript ?: return null
+    return PendingTranscriptExport(
+        format = format,
+        title = title,
+        body = TranscriptExport.toPlainText(transcript.segments),
+        fileName = TranscriptDocumentExporter.fileName(title, transcript.videoId, format.extension),
+    )
+}
+
+/** 把导出内容写入用户通过 SAF 选定的 Uri；失败返回 false，不抛给界面。 */
+private fun writeTranscriptDocument(
+    context: Context,
+    uri: Uri,
+    pending: PendingTranscriptExport,
+): Boolean {
+    return try {
+        val bytes = when (pending.format) {
+            TranscriptExportFormat.TXT ->
+                TranscriptDocumentExporter.toTxt(pending.title, pending.body).toByteArray(Charsets.UTF_8)
+            TranscriptExportFormat.DOCX ->
+                TranscriptDocumentExporter.toDocx(pending.title, pending.body)
+        }
+        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: return false
+        stream.use { it.write(bytes) }
+        true
+    } catch (e: IOException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    } catch (e: IllegalArgumentException) {
+        false
+    }
+}
+
 /**
- * 顶栏「更多」菜单：复制全文 / 导出 TXT / 导出 SRT / 导出 VTT。
+ * 顶栏「更多」菜单：复制全文 / 导出 TXT 文件 / 导出 DOCX 文档 / 导出 SRT / 导出 VTT。
  *
- * 为什么「导出」走系统分享而不是写文件：feature 模块没有 FileProvider 配置，
- * 写 `cacheDir` 后外部应用也拿不到可读 URI；`Intent.ACTION_SEND` + 纯文本
- * 是最省事且可靠的方案（用户可发给笔记/网盘/聊天软件），也不引入新依赖。
- *
- * SRT/VTT 可用性严格对齐 `TranscriptExport.toSrt(transcript) != null`：
- * 即 `state.canExportTimed`（至少一段真实句级时间）；否则菜单项 disabled 并给出原因说明。
+ * TXT/DOCX 通过 SAF `ACTION_CREATE_DOCUMENT` 保存到用户选择的位置，只要 `transcript != null` 即可用；
+ * SRT/VTT 仍通过系统分享发送纯文本，可用性严格对齐 `state.canExportTimed`（至少一段真实句级时间）。
  */
 @Composable
 private fun TranscriptMoreMenu(
@@ -247,10 +339,13 @@ private fun TranscriptMoreMenu(
     state: TranscriptUiState,
     context: Context,
     onDismiss: () -> Unit,
+    onExportTxt: () -> Unit,
+    onExportDocx: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
     val transcript = state.transcript
     val hasContent = state.hasContent && transcript != null
+    val canSaveDocument = transcript != null
     val exportable = state.canExportTimed && transcript != null
 
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
@@ -265,11 +360,19 @@ private fun TranscriptMoreMenu(
             },
         )
         DropdownMenuItem(
-            text = { Text("导出 TXT") },
-            enabled = hasContent,
+            text = { Text("导出 TXT 文件") },
+            enabled = canSaveDocument,
             onClick = {
                 onDismiss()
-                transcript?.let { sharePlainText(context, "视频转写 TXT", TranscriptExport.toTxt(it)) }
+                onExportTxt()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text("导出 DOCX 文档") },
+            enabled = canSaveDocument,
+            onClick = {
+                onDismiss()
+                onExportDocx()
             },
         )
         DropdownMenuItem(
@@ -299,7 +402,7 @@ private fun TranscriptMoreMenu(
         if (!exportable) {
             // 禁用原因说明：告诉用户为什么 SRT/VTT 不可用，而不是让菜单项悄悄变灰。
             Text(
-                text = if (state.hasContent) {
+                text = if (transcript != null) {
                     "当前转写没有真实句级时间戳，不能导出 SRT / VTT"
                 } else {
                     "还没有可导出的转写内容"
@@ -311,13 +414,6 @@ private fun TranscriptMoreMenu(
                 color = extra.textTertiary,
             )
         }
-        HairlineDivider(modifier = Modifier.padding(vertical = Space.xs))
-        Text(
-            text = "导出会通过系统分享发送纯文本",
-            modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs),
-            style = MaterialTheme.typography.labelMedium,
-            color = extra.textTertiary,
-        )
     }
 }
 
@@ -685,59 +781,69 @@ private fun BottomToolbar(
     onSearchClick: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    val expanded = rememberIsExpandedLayout()
+    val toolbarPadding = if (expanded) Layout.tabletGutter else Space.sm
     val currentPreset = ReaderDisplay.nearestPreset(lineHeightScale)
     val canShrink = fontScale > ReaderDisplay.MIN_FONT_SCALE + 0.001f
     val canGrow = fontScale < ReaderDisplay.MAX_FONT_SCALE - 0.001f
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .padding(horizontal = Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(adaptive.touchTarget)
+            .padding(horizontal = toolbarPadding),
+        contentAlignment = Alignment.Center,
     ) {
-        ToolbarTextButton(
-            text = "A−",
-            enabled = canShrink,
-            onClick = { onFontScaleDelta(-ReaderDisplay.FONT_SCALE_STEP) },
-        )
-        Text(
-            text = Math.round(fontScale * 100f).toString() + "%",
-            style = MaterialTheme.typography.labelMedium,
-            color = extra.textSecondary,
-            modifier = Modifier.padding(horizontal = Space.xs),
-        )
-        ToolbarTextButton(
-            text = "A+",
-            enabled = canGrow,
-            onClick = { onFontScaleDelta(ReaderDisplay.FONT_SCALE_STEP) },
-        )
-        Spacer(Modifier.width(Space.sm))
-        Text(
-            text = "行距", // TODO: 抽取到字符串资源
-            style = MaterialTheme.typography.labelMedium,
-            color = extra.textTertiary,
-        )
-        ReaderDisplay.LINE_HEIGHT_PRESETS.forEach { preset ->
-            val selected = preset == currentPreset
+        Row(
+            modifier = Modifier
+                .widthIn(max = Layout.maxContentWidth)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ToolbarTextButton(
+                text = "A−",
+                enabled = canShrink,
+                onClick = { onFontScaleDelta(-ReaderDisplay.FONT_SCALE_STEP) },
+            )
             Text(
-                text = ReaderDisplay.labelForPreset(preset),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary else extra.textSecondary,
-                modifier = Modifier
-                    .clickable { onLineHeightPreset(preset) }
-                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                text = Math.round(fontScale * 100f).toString() + "%",
+                style = MaterialTheme.typography.labelMedium,
+                color = extra.textSecondary,
+                modifier = Modifier.padding(horizontal = Space.xs),
             )
-        }
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = onSearchClick, modifier = Modifier.size(40.dp)) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = "搜索转写内容",
-                tint = extra.textSecondary,
-                modifier = Modifier.size(IconSize.lg),
+            ToolbarTextButton(
+                text = "A+",
+                enabled = canGrow,
+                onClick = { onFontScaleDelta(ReaderDisplay.FONT_SCALE_STEP) },
             )
+            Spacer(Modifier.width(Space.sm))
+            Text(
+                text = "行距", // TODO: 抽取到字符串资源
+                style = MaterialTheme.typography.labelMedium,
+                color = extra.textTertiary,
+            )
+            ReaderDisplay.LINE_HEIGHT_PRESETS.forEach { preset ->
+                val selected = preset == currentPreset
+                Text(
+                    text = ReaderDisplay.labelForPreset(preset),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) MaterialTheme.colorScheme.primary else extra.textSecondary,
+                    modifier = Modifier
+                        .clickable { onLineHeightPreset(preset) }
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onSearchClick, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "搜索转写内容",
+                    tint = extra.textSecondary,
+                    modifier = Modifier.size(IconSize.lg),
+                )
+            }
         }
     }
 }

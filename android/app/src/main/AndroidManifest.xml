@@ -72,6 +72,29 @@
             </intent-filter>
         </service>
 
+        <!-- 转写/总结运行期间的前台服务：持续显示阶段与进度，后台不中断。 -->
+        <service
+            android:name=".service.BiliMindForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 磁贴点击后的应用内悬浮窗：透明 Activity + 居中悬浮卡片，无需系统悬浮窗权限。 -->
+        <activity
+            android:name=".tile.TileOverlayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 可选 Shizuku 保活：Shizuku 未安装时不影响应用正常使用。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
     </application>
 
 </manifest>

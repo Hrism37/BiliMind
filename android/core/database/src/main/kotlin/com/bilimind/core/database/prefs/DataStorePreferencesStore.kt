@@ -112,9 +112,9 @@ private const val MAX_LINE_HEIGHT_PCT = 140
 private const val MIN_PARA_GAP_DP = 8
 private const val MAX_PARA_GAP_DP = 32
 
-/** 下载并发数的合理区间：下限 1（否则完全不下载），上限 8（B站有风控，再多只是自我限流）。 */
+/** 下载并发数的合理区间：下限 1（否则完全不下载），上限 32（用户可在设置里按网络情况调小）。 */
 private const val MIN_CONCURRENCY = 1
-private const val MAX_CONCURRENCY = 8
+private const val MAX_CONCURRENCY = 32
 
 /** 分块下限 256 KiB：再小的话单块 HTTP 开销会超过实际传输。 */
 private const val MIN_CHUNK_SIZE_BYTES = 256L * 1024L

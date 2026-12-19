@@ -1,5 +1,6 @@
 package com.bilimind.feature.settings
 
+import com.bilimind.core.ui.theme.VariableCornerShape
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -24,11 +25,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,10 +64,12 @@ import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.HairlineDivider
 import com.bilimind.core.ui.component.PillTone
 import com.bilimind.core.ui.component.ReadingColumn
+import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 import java.time.Instant
@@ -93,6 +97,7 @@ fun SettingsRoute(
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val cookieConfigured by viewModel.cookieConfigured.collectAsStateWithLifecycle()
     val cookieNotice by viewModel.cookieNotice.collectAsStateWithLifecycle()
+    val historyNotice by viewModel.historyNotice.collectAsStateWithLifecycle()
     val cookieSavedTick by viewModel.cookieSavedTick.collectAsStateWithLifecycle()
     val workBuddy by viewModel.workBuddy.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -142,6 +147,8 @@ fun SettingsRoute(
         onWorkBuddyCancelLogin = viewModel::cancelWorkBuddyLogin,
         onWorkBuddyLogout = viewModel::logoutWorkBuddy,
         onDismissWorkBuddyNotice = viewModel::dismissWorkBuddyNotice,
+        onClearHistory = viewModel::clearHistory,
+        historyNotice = historyNotice,
     )
 }
 
@@ -225,8 +232,11 @@ fun SettingsScreen(
     onWorkBuddyCancelLogin: () -> Unit = {},
     onWorkBuddyLogout: () -> Unit = {},
     onDismissWorkBuddyNotice: () -> Unit = {},
+    onClearHistory: () -> Unit = {},
+    historyNotice: String? = null,
 ) {
     val extra = LocalBiliMindExtra.current
+    var confirmClearHistory by remember { mutableStateOf(false) }
 
     // AMOLED 纯黑只在深色下有意义：浅色主题没有纯黑背景可省电。跟随系统时
     // 按系统当前是否深色推导，用户不必先把主题切成「深色」才能开这一项。
@@ -288,7 +298,6 @@ fun SettingsScreen(
                 SettingsSection("外观") {
                     ChoiceSettingRow(
                         title = "暗色模式",
-                        subtitle = "「跟随系统」会随手机的深色模式自动切换。",
                     ) {
                         SelectPillGroup {
                             DarkMode.entries.forEach { mode ->
@@ -303,11 +312,6 @@ fun SettingsScreen(
                     HairlineDivider()
                     SettingRow(
                         title = "AMOLED 纯黑背景",
-                        subtitle = if (amoledEnabled) {
-                            "深色下把背景压到纯黑，OLED 屏更省电。"
-                        } else {
-                            "仅在深色或跟随系统的深色环境下可用。"
-                        },
                         enabled = amoledEnabled,
                     ) {
                         Switch(
@@ -323,7 +327,6 @@ fun SettingsScreen(
                 SettingsSection("视频处理") {
                     ChoiceSettingRow(
                         title = "默认解析模式",
-                        subtitle = "AI 模式转写后继续生成总结；仅转文字只保留转写稿，不调用大模型。",
                     ) {
                         SelectPillGroup {
                             ParseMode.entries.forEach { mode ->
@@ -338,7 +341,6 @@ fun SettingsScreen(
                     HairlineDivider()
                     SettingRow(
                         title = "自动回退 ASR",
-                        subtitle = "字幕缺失或本地转写不可用时，自动换另一个引擎再试。",
                     ) {
                         Switch(
                             checked = preferences.autoFallbackToAsr,
@@ -348,7 +350,6 @@ fun SettingsScreen(
                     HairlineDivider()
                     SettingRow(
                         title = "保留临时文件",
-                        subtitle = "保留中间音频与分块文件，便于排查问题，但会占更多存储。",
                     ) {
                         Switch(
                             checked = preferences.keepTempFiles,
@@ -362,8 +363,7 @@ fun SettingsScreen(
                         title = "阅读偏好",
                         subtitle = "字号 " + formatScale(preferences.readerFontScale) +
                             "× · 行高 " + formatScale(preferences.readerLineHeightScale) +
-                            "× · 段距 " + preferences.readerParagraphGapDp +
-                            " dp。在阅读页的排版栏里调整，这里只读展示当前值。",
+                            "× · 段距 " + preferences.readerParagraphGapDp + " dp",
                     )
                     HairlineDivider()
                 }
@@ -385,7 +385,6 @@ fun SettingsScreen(
                 SettingsSection("ASR") {
                     ChoiceSettingRow(
                         title = "默认转写引擎",
-                        subtitle = "只影响语音转文字，与总结、对话使用的模型无关。",
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             SelectPillGroup {
@@ -407,11 +406,7 @@ fun SettingsScreen(
                 SettingsSection("AI 模型") {
                     SettingRow(
                         title = "模型管理",
-                        subtitle = if (providers.isEmpty()) {
-                            "服务商、API Key 与连接测试都在模型页维护。"
-                        } else {
-                            "已配置 " + providers.size + " 个服务商；增删改、密钥与连接测试在模型页维护。"
-                        },
+                        subtitle = if (providers.isEmpty()) "未配置服务商" else "已配置 " + providers.size + " 个服务商",
                     ) {
                         if (onOpenModels != null) {
                             TextButton(
@@ -435,7 +430,6 @@ fun SettingsScreen(
                     HairlineDivider()
                     ChoiceSettingRow(
                         title = "默认总结模型",
-                        subtitle = "总结任务默认使用哪个服务商；会同步模型页的「总结默认」标记。",
                     ) {
                         ModelDefaultOptions(
                             providers = providers,
@@ -446,7 +440,6 @@ fun SettingsScreen(
                     HairlineDivider()
                     ChoiceSettingRow(
                         title = "默认对话模型",
-                        subtitle = "多轮对话默认使用哪个服务商；会同步模型页的「对话默认」标记。",
                     ) {
                         ModelDefaultOptions(
                             providers = providers,
@@ -475,17 +468,23 @@ fun SettingsScreen(
                 SettingsSection("下载管理") {
                     ChoiceSettingRow(
                         title = "下载并发",
-                        subtitle = "当前 " + preferences.downloadConcurrency +
-                            " 路。最多 8 路——B站有风控，再多只会自我限流；最少 1 路，否则等于不下载。",
                     ) {
-                        SelectPillGroup {
-                            (CONCURRENCY_MIN..CONCURRENCY_MAX).forEach { count ->
-                                SelectPill(
-                                    label = count.toString() + " 路",
-                                    isSelected = preferences.downloadConcurrency == count,
-                                    onClick = { onDownloadConcurrency(count) },
-                                )
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Space.md),
+                        ) {
+                            Slider(
+                                value = preferences.downloadConcurrency.toFloat(),
+                                onValueChange = { onDownloadConcurrency(it.roundToInt()) },
+                                valueRange = CONCURRENCY_MIN.toFloat()..CONCURRENCY_MAX.toFloat(),
+                                steps = CONCURRENCY_MAX - CONCURRENCY_MIN - 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = preferences.downloadConcurrency.toString() + " 路",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = extra.textPrimary,
+                            )
                         }
                     }
                     HairlineDivider()
@@ -501,8 +500,7 @@ fun SettingsScreen(
                     }
                     ChoiceSettingRow(
                         title = "分块大小",
-                        subtitle = "当前 " + formatChunkSize(currentChunkBytes) +
-                            "。块越小连接越多、续传越细，HTTP 开销也越大；小于 256 KB 的值会被抬到 256 KB。",
+                        subtitle = "当前 " + formatChunkSize(currentChunkBytes),
                     ) {
                         SelectPillGroup {
                             chunkOptions.forEach { bytes ->
@@ -517,7 +515,6 @@ fun SettingsScreen(
                     HairlineDivider()
                     SettingRow(
                         title = "仅 Wi-Fi 下载",
-                        subtitle = "关掉后允许用移动网络下载，注意流量。",
                     ) {
                         Switch(
                             checked = preferences.wifiOnlyDownload,
@@ -527,67 +524,58 @@ fun SettingsScreen(
                     HairlineDivider()
                 }
 
-                // 8. 存储与缓存 -------------------------------------------------
-                SettingsSection("存储与缓存") {
-                    // 这里没有放「清理缓存」按钮：feature/settings 既没有缓存目录的访问能力，
-                    // 也没有接入真实的清理用例。放一个点不动的按钮比没有按钮更糟，
-                    // 所以只如实说明当前能力边界与可行的替代路径。
+                // 8. 历史记录 ---------------------------------------------------
+                SettingsSection("历史记录") {
                     SettingRow(
-                        title = "缓存与清理",
-                        subtitle = "当前版本尚未接入缓存统计与清理能力：这里不显示估算的缓存大小，" +
-                            "也不提供清理按钮。可在系统设置 → 应用 → BiliMind → 存储里清除应用缓存；" +
-                            "下载与转写产生的临时文件受「保留临时文件」开关控制。",
-                    )
+                        title = "清空转写稿、总结与对话",
+                    ) {
+                        TextButton(
+                            onClick = { confirmClearHistory = true },
+                            contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                        ) {
+                            Text(
+                                text = "清空",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = extra.danger,
+                            )
+                        }
+                    }
+                    if (historyNotice != null) {
+                        Text(
+                            text = historyNotice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(bottom = Space.xs),
+                        )
+                    }
                     HairlineDivider()
                 }
 
-                // 9. 隐私与安全 -------------------------------------------------
-                SettingsSection("隐私与安全") {
-                    SettingRow(
-                        title = "本地优先",
-                        subtitle = "默认转写使用本机 SenseVoice，不上传音频；解析、下载与转写稿都只存在本机。",
-                    )
-                    HairlineDivider()
-                    SettingRow(
-                        title = "云端调用会发送什么",
-                        subtitle = "使用云端转写或云端模型时，待处理文本会发送给你在「AI 模型」里配置的服务商；" +
-                            "除此之外不向其它第三方上报数据。",
-                    )
-                    HairlineDivider()
-                    SettingRow(
-                        title = "凭据存储",
-                        subtitle = "API Key、WorkBuddy 登录令牌与 B站 Cookie 由 Android Keystore 生成的密钥加密后保存在本机；" +
-                            "界面不回填明文，日志对 key / token / cookie / authorization 字段自动打码。",
-                    )
-                    HairlineDivider()
-                }
-
-                // 10. 关于 -------------------------------------------------------
+                // 9. 关于 -------------------------------------------------------
                 SettingsSection("关于") {
-                    SettingRow(
-                        title = "版本",
-                        subtitle = if (appVersion.isBlank()) {
-                            "版本信息未接入（由路由层传入 appVersion）。"
-                        } else {
-                            "BiliMind " + appVersion
-                        },
-                    )
-                    HairlineDivider()
-                    SettingRow(
-                        title = "开源组件与许可证",
-                        subtitle = "界面与基础设施基于 Kotlin、Jetpack Compose、AndroidX（Room / DataStore / WorkManager / Lifecycle）、" +
-                            "OkHttp 与 kotlinx.coroutines 等开源组件；具体许可证条款以各组件上游仓库为准。",
-                    )
-                    HairlineDivider()
-                    SettingRow(
-                        title = "关于 BiliMind",
-                        subtitle = "本地优先的 B 站视频解析、转写与 AI 总结工具。数据默认留在本机，" +
-                            "只有你主动配置的云端请求会离开设备。",
-                    )
+                    SettingRow(title = "BiliMind " + appVersion.ifBlank { "—" })
                     HairlineDivider()
                 }
             }
         }
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            shape = VariableCornerShape(Radius.lg),
+            title = { Text("清空历史记录？") },
+            text = { Text("将删除全部转写稿、AI 总结与对话记录，且无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                    onClearHistory()
+                }) { Text("清空", color = extra.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearHistory = false }) { Text("取消") }
+            },
+        )
     }
 }
 
@@ -617,7 +605,7 @@ private fun SettingsSection(
 @Composable
 private fun SettingRow(
     title: String,
-    subtitle: String?,
+    subtitle: String? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     control: (@Composable () -> Unit)? = null,
@@ -635,14 +623,6 @@ private fun SettingRow(
                 style = MaterialTheme.typography.titleSmall,
                 color = if (enabled) extra.textPrimary else extra.textTertiary,
             )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (enabled) extra.textSecondary else extra.textTertiary,
-                )
-            }
         }
         if (control != null) {
             Spacer(Modifier.width(Space.md))
@@ -662,7 +642,7 @@ private fun SettingRow(
 @Composable
 private fun ChoiceSettingRow(
     title: String,
-    subtitle: String?,
+    subtitle: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -677,14 +657,6 @@ private fun ChoiceSettingRow(
             style = MaterialTheme.typography.titleSmall,
             color = extra.textPrimary,
         )
-        if (!subtitle.isNullOrBlank()) {
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
-            )
-        }
         Spacer(Modifier.height(Space.sm))
         content()
     }
@@ -721,7 +693,7 @@ private fun SelectPill(
 ) {
     val extra = LocalBiliMindExtra.current
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(Radius.pill)
+    val shape = VariableCornerShape(Radius.pill)
     Box(
         modifier = Modifier
             .clip(shape)
@@ -764,8 +736,16 @@ private fun ModelDefaultOptions(
     val extra = LocalBiliMindExtra.current
     val selected = providers.firstOrNull { it.id == selectedId }
     val dangling = selectedId.isNotBlank() && providers.isNotEmpty() && selected == null
+    var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(VariableCornerShape(Radius.md))
+                .clickable(enabled = providers.isNotEmpty()) { expanded = !expanded }
+                .padding(vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             when {
                 selected != null -> StatusPill(text = "已选", tone = PillTone.ACCENT)
                 dangling -> StatusPill(text = "已失效", tone = PillTone.WARNING)
@@ -775,32 +755,37 @@ private fun ModelDefaultOptions(
             Spacer(Modifier.width(Space.sm))
             Text(
                 text = when {
-                    selected != null -> "当前默认：" + providerLabel(selected)
-                    dangling -> "记录的服务商已不在列表里，重新选一个。"
-                    selectedId.isNotBlank() -> "当前默认：" + selectedId
-                    else -> "还没有选择默认服务商。"
+                    selected != null -> providerLabel(selected)
+                    dangling -> "已失效"
+                    selectedId.isNotBlank() -> selectedId
+                    else -> "未选择"
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.titleSmall,
                 color = if (dangling) extra.warning else extra.textTertiary,
                 modifier = Modifier.weight(1f),
             )
+            if (providers.isNotEmpty()) {
+                Text(
+                    text = if (expanded) "收起" else "展开",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
-        if (providers.isNotEmpty()) {
+        if (expanded && providers.isNotEmpty()) {
             SelectPillGroup {
                 providers.forEach { provider ->
                     SelectPill(
-                        label = providerLabel(provider),
+                        label = providerLabel(provider) + provider.modelId.takeIf { it.isNotBlank() }
+                            ?.let { " · " + it }.orEmpty(),
                         isSelected = provider.id == selectedId,
-                        onClick = { onSelect(provider.id) },
+                        onClick = {
+                            onSelect(provider.id)
+                            expanded = false
+                        },
                     )
                 }
             }
-        } else {
-            Text(
-                text = "还没有可选的服务商：先到「模型管理」添加，再回来选默认。",
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textTertiary,
-            )
         }
     }
 }
@@ -808,7 +793,6 @@ private fun ModelDefaultOptions(
 /** ASR 当前选择的来源与状态说明。 */
 @Composable
 private fun AsrStatusLine(providerId: String) {
-    val extra = LocalBiliMindExtra.current
     val option = ASR_PROVIDER_OPTIONS.firstOrNull { it.id == providerId }
     Row(verticalAlignment = Alignment.CenterVertically) {
         StatusPill(
@@ -818,18 +802,6 @@ private fun AsrStatusLine(providerId: String) {
                 else -> "未识别"
             },
             tone = option?.tone ?: PillTone.NEUTRAL,
-        )
-        Spacer(Modifier.width(Space.sm))
-        Text(
-            text = if (option != null) {
-                "当前：" + option.label + "。实际能否转写、失败后是否自动换引擎（见「自动回退 ASR」），" +
-                    "取决于应用装配的 ASR 实现。"
-            } else {
-                "当前值「" + providerId.ifBlank { "空" } + "」不在可选列表里，重新选择即可修正。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textTertiary,
-            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -883,12 +855,6 @@ private fun CookieSettingRow(
                 tone = if (configured) PillTone.SUCCESS else PillTone.NEUTRAL,
             )
         }
-        Text(
-            text = "用于需要登录才能取到的字幕、高码率音频等。Cookie 只经 Android Keystore 加密保存在本机、" +
-                "不上传；解析请求会自动带上。未配置时按匿名访问，部分内容可能取不到。",
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textSecondary,
-        )
         OutlinedTextField(
             value = draft,
             onValueChange = { value ->
@@ -993,16 +959,10 @@ private fun WorkBuddyAccountSection(
                 else -> StatusPill(text = "未连接", tone = PillTone.NEUTRAL)
             }
         }
-        Text(
-            text = workBuddyStatusText(state),
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textSecondary,
-        )
-
         if (!state.available) {
             Text(
-                text = "当前版本未接入 WorkBuddy 账号服务，无法在这里连接或管理 WorkBuddy 账号。",
-                style = MaterialTheme.typography.bodySmall,
+                text = "未接入",
+                style = MaterialTheme.typography.titleSmall,
                 color = extra.textTertiary,
             )
         } else {
@@ -1099,39 +1059,6 @@ private fun WorkBuddyAccountSection(
             }
         }
 
-        // 限制说明始终展示（不论是否已连接）：用户需要在授权前就知道授权后能做什么、不能做什么。
-        Text(
-            text = "平台资质限制：WorkBuddy 开放平台目前只有「硬件接入」「积分兑换」两类第三方应用，" +
-                "没有手机 App / Web 应用类资质（风险清单 R-01）。本项目只能按「硬件接入」注册，" +
-                "审核可能不通过；若审核不过或授权失败，这里的连接将无法使用，但不影响 DeepSeek 与其他模型服务。",
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textSecondary,
-        )
-        Text(
-            text = "能力限制：授权后 WorkBuddy 仅作为备用模型通道，不支持选择模型（只能用平台默认模型）、" +
-                "不支持扣除你的积分、不支持多轮 messages 数组；需要这些能力时请使用其他模型服务。",
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textSecondary,
-        )
-        Text(
-            text = "连接后 OAuth 凭据只经 Android Keystore 加密保存在本机、不上传；授权页在系统浏览器中打开，" +
-                "完成后回到本页自动刷新。授权等待期间离开本页会自动取消，不在后台继续轮询。",
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textTertiary,
-        )
-    }
-}
-
-/** 账号分区的状态说明文案；纯函数，便于单测与其它页面复用同一口径。 */
-private fun workBuddyStatusText(state: WorkBuddyUiState): String {
-    val account = state.account
-    return when {
-        !state.available -> "未接入 WorkBuddy 账号服务。"
-        state.authorizing -> "已打开浏览器授权页，请在浏览器中登录并确认授权；完成后回到本页会自动刷新。" +
-            "若离开本页（返回上一级），本次授权会自动取消。"
-        state.loading -> "正在读取 WorkBuddy 账号信息…"
-        account.loggedIn -> buildWorkBuddyAccountLine(account)
-        else -> "未连接。点击「连接 WorkBuddy」会在系统浏览器中打开授权页，授权完成后自动保存凭据。"
     }
 }
 
@@ -1243,9 +1170,9 @@ private fun formatChunkSize(bytes: Long): String = when {
 // 常量与选项表
 // ---------------------------------------------------------------------------
 
-/** 与 `DataStorePreferencesStore` / `SettingsViewModel` 同值：1 路是下限，8 路是风控上限。 */
+/** 与 `DataStorePreferencesStore` / `SettingsViewModel` 同值：1 路是下限，32 路是上限。 */
 private const val CONCURRENCY_MIN = 1
-private const val CONCURRENCY_MAX = 8
+private const val CONCURRENCY_MAX = 32
 
 private const val KIB = 1024L
 private const val MIB = 1024L * 1024L

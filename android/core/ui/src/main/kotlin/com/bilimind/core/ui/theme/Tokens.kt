@@ -1,5 +1,8 @@
 package com.bilimind.core.ui.theme
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -40,8 +43,24 @@ object Layout {
     val tabletGutter = 32.dp
     val maxContentWidth = 680.dp
     val maxDialogueWidth = 720.dp
+    val wideContentWidth = 1200.dp
     const val expandedBreakpointDp = 840
+    const val tabletBreakpointDp = 840
 }
+
+/**
+ * 自适应尺寸：平板（尤其 13 寸横屏）用更大的按钮、图标与触控区。
+ * 通过 CompositionLocal 注入，屏幕无需各自判断窗口宽度。
+ */
+@Immutable
+data class AdaptiveSizes(val isTablet: Boolean) {
+    val buttonMinHeight: Dp get() = if (isTablet) 56.dp else 48.dp
+    val touchTarget: Dp get() = if (isTablet) 56.dp else 48.dp
+    val icon: Dp get() = if (isTablet) 26.dp else 22.dp
+    val topBarHeight: Dp get() = if (isTablet) 68.dp else 56.dp
+}
+
+val LocalAdaptiveSizes = compositionLocalOf { AdaptiveSizes(false) }
 
 /**
  * 阅读器排版 Token。

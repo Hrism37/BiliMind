@@ -3,42 +3,49 @@ package com.bilimind.core.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * BiliMind 调色板。
+ * BiliMind 调色板（黑白灰 + 科技蓝）。
  *
- * 设计取向：冷调石墨灰为骨、单一「磁石青」为魂。
- * 强调色只用于**主操作**与**当前状态**，禁止铺满整屏。
+ * 浅色：#F7F9FB 背景、#FFFFFF 卡片、#E8E8E8 分隔、#A6A6A6 次要文字、#393939 正文、
+ * #0052D9 主色、#3D7EFF 浅调。
+ * 深色：#121212 背景、#1E1E1E 卡片、#2B2B2B 分隔、#777777 次要文字、#E8E8E8 正文、
+ * #1E3A5F 深蓝容器、#49D6E8 冰青蓝点亮色。
+ * 蓝色占比控制在 10% 以内，仅用于主操作与当前状态；不保留绿色调。
  */
 internal object Palette {
 
     // 中性骨架 —— 浅色
-    val Ink = Color(0xFF101216)          // 近黑，用于主文字
-    val Slate = Color(0xFF4A5158)        // 次文字
-    val Mist = Color(0xFF8A9299)         // 三级文字 / 占位
-    val Hairline = Color(0xFFE3E6EA)     // 分割线
-    val Paper = Color(0xFFF7F8FA)        // 页面底色
+    val Ink = Color(0xFF393939)          // 正文
+    val Slate = Color(0xFF6E6E6E)        // 次级（尽量少用，不做说明性灰字）
+    val Mist = Color(0xFFA6A6A6)         // 占位/三级
+    val Hairline = Color(0xFFE8E8E8)     // 分隔线
+    val Paper = Color(0xFFF7F9FB)        // 页面底色
     val Surface = Color(0xFFFFFFFF)      // 卡片
+    val SurfaceMuted = Color(0xFFF0F3F7) // 次级容器
 
     // 中性骨架 —— 深色
-    val InkDark = Color(0xFFE8EAED)
-    val SlateDark = Color(0xFFA9B0B8)
-    val MistDark = Color(0xFF6B727A)
-    val HairlineDark = Color(0xFF262A30)
-    val PaperDark = Color(0xFF121418)
-    val SurfaceDark = Color(0xFF1A1D22)
+    val InkDark = Color(0xFFE8E8E8)
+    val SlateDark = Color(0xFF777777)
+    val MistDark = Color(0xFF5C5C5C)
+    val HairlineDark = Color(0xFF2B2B2B)
+    val PaperDark = Color(0xFF121212)
+    val SurfaceDark = Color(0xFF1E1E1E)
+    val SurfaceMutedDark = Color(0xFF262626)
 
     // AMOLED
     val PureBlack = Color(0xFF000000)
-    val SurfaceAmoled = Color(0xFF0A0B0D)
+    val SurfaceAmoled = Color(0xFF0A0A0A)
 
-    // 磁石青（主强调）—— 取自磁场线的冷青，非通用「AI 蓝」
-    val MagnetLight = Color(0xFF0E7C86)
-    val MagnetDark = Color(0xFF4FD1C5)
-    val MagnetContainerLight = Color(0xFFD3EDF0)
-    val MagnetContainerDark = Color(0xFF10383C)
+    // 科技蓝（主强调）
+    val MagnetLight = Color(0xFF0052D9)
+    val MagnetDark = Color(0xFF49D6E8)
+    val MagnetContainerLight = Color(0xFFEAF1FF)
+    val MagnetContainerDark = Color(0xFF1E3A5F)
+    val MagnetBrightLight = Color(0xFF3D7EFF)
+    val MagnetBrightDark = Color(0xFF49D6E8)
 
-    // 语义色 —— 克制使用，仅状态
-    val Success = Color(0xFF2E8B57)
-    val SuccessDark = Color(0xFF6FD39A)
+    // 语义色 —— 克制使用，仅状态。成功态也走蓝色系，避免出现绿色调。
+    val Success = Color(0xFF0052D9)
+    val SuccessDark = Color(0xFF49D6E8)
     val Warning = Color(0xFFB26A00)
     val WarningDark = Color(0xFFE8B75C)
     val Danger = Color(0xFFB3261E)
