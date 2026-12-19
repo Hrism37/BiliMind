@@ -235,11 +235,11 @@ graph TD
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
 - release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
-- 最近一次成功的 assemble 产物：commit `39e75c9`（run `50430926790`，耗时 4m38s）：
-  - debug APK `bilimind-debug-39e75c9.apk`，**23,919,061 字节**（SHA-256 `a79c68da…`），debug 签名、未混淆；
-  - release APK `bilimind-release-0.1.1.apk`，**2,388,747 字节**（SHA-256 `36407a36…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
-  本地存档在 `/sdcard/DSH/BiliMind/release/`，同时挂在 [GitHub Release `v0.1.1`](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.1) 上；版本说明见 [docs/release-notes-v0.1.1.md](docs/release-notes-v0.1.1.md)（上一版见 [v0.1.0 发布说明](docs/release-notes-v0.1.0.md)）。
-- `unit-tests` 最近一次运行（同 commit）为 **success**：46 个测试套件、**710 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
+- 最近一次成功的 assemble 产物：commit `ea3875c`（run `50496419549`，耗时 8m30s）：
+  - debug APK `bilimind-debug-ea3875c.apk`，**24,066,817 字节**（SHA-256 `36d3d966…`），debug 签名、未混淆；
+  - release APK `bilimind-release-0.2.0.apk`，**2,438,147 字节**（SHA-256 `ebe53f77…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
+  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.2.0.md](docs/release-notes-v0.2.0.md)（历史版本见 `docs/release-notes-*.md`）。
+- `unit-tests` 最近一次运行（同 commit）为 **success**：55 个测试套件、**761 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
 
 ### 4.3 安装说明
 
@@ -247,12 +247,12 @@ graph TD
 # debug（包名 com.bilimind.app.debug，可与 release 并存）
 adb install -r bilimind-debug.apk
 # release（包名 com.bilimind.app，R8 混淆 + 资源压缩 + 项目密钥签名）
-adb install -r bilimind-release-0.1.1.apk
+adb install -r bilimind-release-0.2.0.apk
 ```
 
-- **release APK**：包名 `com.bilimind.app`，versionName `0.1.1`（versionCode 2），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.0 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
+- **release APK**：包名 `com.bilimind.app`，versionName `0.2.0`（versionCode 4），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
 - **debug APK**：包名 `com.bilimind.app.debug`（追加 `.debug` 后缀），debug 签名、未混淆、未压缩资源，仅用于测试与演示，**不可用于正式发布**。
-- **GitHub Release**：<https://github.com/Hrism37/BiliMind/releases/tag/v0.1.1> 附 release 与 debug APK，可直接下载安装；历史版本 [v0.1.0](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0)。SHA-256、签名指纹与验证状态见 [v0.1.1 发布说明](docs/release-notes-v0.1.1.md)。
+- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.2.0 发布说明](docs/release-notes-v0.2.0.md)。
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；**不申请存储权限**（应用私有目录 + 系统分享导出）。
 
 ---
@@ -352,8 +352,8 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 
 - CI 两个 job：`assemble`（debug + release APK，artifacts `bilimind-debug-apk` / `bilimind-release-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
-- 用例数（CI run `50430926790`，commit `39e75c9` 的 `unit-test-reports` 汇总）：**46 个测试套件，710 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
-- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `39e75c9`，run `50430926790`；assemble 4m38s、unit-tests 2m33s）。v0.1.1 相对 v0.1.0 的代码差异为跨进程续传修复（`loadSpec` + 版本号）与 2 个新单测。之后仅文档/工具提交（`b94ebad` 等）不触发 CI。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
+- 用例数（CI run `50496419549`，commit `ea3875c` 的 `unit-test-reports` 汇总）：**55 个测试套件，761 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `ea3875c`，run `50496419549`；assemble 8m30s、unit-tests 2m33s；55 套件 / 761 用例）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
 - 未在 CI 验证、需真机手工验证的项目（完整步骤见 [测试报告](docs/07-测试报告.md) 第 2 节）：
   - B 站线上接口、WBI、字幕登录与风控（`-352`/412 等）；
   - 真实 `.m4s` 样本的 fMP4 demux、MediaCodec 解码、重采样与长音频切段；
@@ -420,9 +420,9 @@ BiliMind/
 
 ---
 
-## 12. 已知缺口（当前构建，截至 `39e75c9`）
+## 12. 已知缺口（当前构建，截至 `ea3875c`）
 
-> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务、**跨进程下载续传**（v0.1.1：`DownloadRepository.loadSpec` 读回入队时落库的 url / 脱敏 headers / 块数 / 并发，`DownloadEngine.resume` 回落续传）。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50430926790`，commit `39e75c9`，710 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
+> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务、**跨进程下载续传**（v0.1.1：`DownloadRepository.loadSpec` 读回入队时落库的 url / 脱敏 headers / 块数 / 并发，`DownloadEngine.resume` 回落续传）。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50496419549`，commit `ea3875c`，761 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
 
 ### 12.1 仍未打通 / 有明确限制的能力
 

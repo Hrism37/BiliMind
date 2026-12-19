@@ -41,9 +41,10 @@
 
 ## 4. 测试与构建
 
-- GitHub Actions `unit-tests`：待 CI 结果补录。
-- `assembleDebug assembleRelease`：待 CI 结果补录。
-- 新增 JVM 单测：`SseDataAccumulatorTest`、`ExtractProgressTest`、`DirectMediaLinkParserTest`、`TranscriptDocumentExporterTest`、`CompletionExitControllerTest`、`TileOverlayBridgeTest`、`HistoryCleanerImplTest`（见 `docs/07-测试报告.md` 更新）。
+- GitHub Actions run `50496419549`（commit `ea3875c`）：`unit-tests` **success**，**55 个测试套件、761 个用例、0 失败**；`assemble` **success**（`assembleDebug` + `assembleRelease`，7m35s，R8 混淆与资源压缩通过）。
+- 新增 JVM 单测：`SseDataAccumulatorTest`(5)、`ExtractProgressTest`(6)、`DirectMediaLinkParserTest`(11)、`TranscriptDocumentExporterTest`(6)、`CompletionExitControllerTest`(8)、`TileOverlayBridgeTest`(4)、`HistoryCleanerImplTest`(2)，共 42 例（见 `docs/07-测试报告.md` 更新）。
+- 构建修复：`:core:database` 启用 Room Gradle Plugin，按 variant 输出 schema 后再串行同步，修复 debug/release KSP 并行读写同一 schema 文件导致的 `JsonDecodingException: EOF`。
+- 产物：release `bilimind-release-0.2.0.apk`（2,438,147 字节，versionName 0.2.0 / versionCode 4，`apksigner verify` 通过），debug `bilimind-debug-ea3875c.apk`（24,066,817 字节），均存档于 `/sdcard/DSH/BiliMind/release/`。
 
 ## 5. 验证状态（如实说明）
 
