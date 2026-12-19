@@ -18,6 +18,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okio.Buffer
 
 /**
  * OpenAI 兼容层的纯函数单测：URL 归一、请求体、SSE 逐行解析、非流式响应、HTTP 错误映射。
@@ -64,6 +65,37 @@ class OpenAiCompatWireTest {
         maxOutputTokens: Int = 2048,
         stream: Boolean = true,
     ) = AiChatRequest(messages, modelId, temperature, maxOutputTokens, stream)
+
+    // ───────────────────────── buildChatHttpRequest ─────────────────────────
+
+    @Test
+    fun `流式请求体仍是 application json 而 Accept 为事件流`() {
+        val built = buildChatHttpRequest(
+            config = config(),
+            request = request(stream = true),
+            url = "https://api.deepseek.com/v1/chat/completions",
+            apiKey = "sk-test",
+        )
+        assertEquals("application/json; charset=utf-8", built.body?.contentType().toString())
+        assertEquals("text/event-stream", built.header("Accept"))
+        assertEquals("Bearer sk-test", built.header("Authorization"))
+        val buffer = Buffer()
+        built.body?.writeTo(buffer)
+        val body = json.parseToJsonElement(buffer.readUtf8()).jsonObject
+        assertEquals("true", body["stream"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `非流式请求 Accept 为 application json`() {
+        val built = buildChatHttpRequest(
+            config = config(),
+            request = request(stream = false),
+            url = "https://api.deepseek.com/v1/chat/completions",
+            apiKey = "sk-test",
+        )
+        assertEquals("application/json; charset=utf-8", built.body?.contentType().toString())
+        assertEquals("application/json", built.header("Accept"))
+    }
 
     // ───────────────────────── buildChatCompletionsUrl ─────────────────────────
 

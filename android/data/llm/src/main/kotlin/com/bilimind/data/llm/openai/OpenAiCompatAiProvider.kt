@@ -118,14 +118,12 @@ class OpenAiCompatAiProvider(
         }
 
         val useSse = request.stream && config.supportsStream
-        val payload = buildChatBody(config, request, stream = useSse)
-        val mediaType = (if (useSse) MEDIA_TYPE_SSE else MEDIA_TYPE_JSON).toMediaType()
-        val httpRequest = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $apiKey")
-            .header("Accept", if (useSse) "text/event-stream" else "application/json")
-            .post(payload.toRequestBody(mediaType))
-            .build()
+        val httpRequest = buildChatHttpRequest(
+            config = config,
+            request = request,
+            url = url,
+            apiKey = apiKey,
+        )
         // 按配置里的超时单独建 client：超时是 provider 级配置，改动不应影响其他 client。
         val timeoutMs = config.timeoutMs.coerceIn(1_000L, 300_000L)
         val client = baseClient.newBuilder()
@@ -265,7 +263,6 @@ class OpenAiCompatAiProvider(
 
 private const val MAX_DETAIL_LENGTH = 200
 private const val MEDIA_TYPE_JSON = "application/json; charset=utf-8"
-private const val MEDIA_TYPE_SSE = "text/event-stream; charset=utf-8"
 
 // ───────────────────────── 纯函数：便于 JVM 单测覆盖 ─────────────────────────
 
@@ -298,6 +295,30 @@ internal fun buildChatCompletionsUrl(baseUrl: String): String? {
     } else {
         "$trimmed/v1/chat/completions"
     }
+}
+
+/**
+ * 组装 `/chat/completions` 请求。
+ *
+ * 关键：请求体的 `Content-Type` 永远是 `application/json`，即使响应使用 SSE。
+ * `Content-Type` 描述的是**请求体**格式；曾经在流式时把请求体标成 `text/event-stream`，
+ * DeepSeek 等网关会因此直接返回 HTTP 415，导致总结/对话全部失败。
+ * 响应是否流式只通过 `stream` 字段与 `Accept: text/event-stream` 协商。
+ */
+internal fun buildChatHttpRequest(
+    config: AiProviderConfig,
+    request: AiChatRequest,
+    url: String,
+    apiKey: String,
+): Request {
+    val useSse = request.stream && config.supportsStream
+    val payload = buildChatBody(config, request, stream = useSse)
+    return Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $apiKey")
+        .header("Accept", if (useSse) "text/event-stream" else "application/json")
+        .post(payload.toRequestBody(MEDIA_TYPE_JSON.toMediaType()))
+        .build()
 }
 
 /**

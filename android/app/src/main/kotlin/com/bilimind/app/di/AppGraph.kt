@@ -57,6 +57,7 @@ import com.bilimind.data.media.AudioExtractorImpl
 import com.bilimind.data.download.DownloadEngine
 import com.bilimind.data.parser.BiliParser
 import com.bilimind.data.parser.BiliParserImpl
+import com.bilimind.app.pipeline.PrepareTaskManager
 import com.bilimind.app.pipeline.TranscribeCoordinator
 import com.bilimind.app.pipeline.TranscribePipeline
 import java.io.File
@@ -463,6 +464,19 @@ class AppGraph(context: Context) {
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
             },
+        )
+    }
+
+    /**
+     * 应用级准备任务管理员：让「下载 → 转写」生命周期独立于准备页。
+     * 作用域与依赖图同寿；离开页面不会取消任务，只有用户显式取消才会停。
+     */
+    private val prepareScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    val prepareTaskManager: PrepareTaskManager by lazy {
+        PrepareTaskManager(
+            prepareFlow = { bvid, partId -> transcribeCoordinator.prepare(bvid, partId) },
+            scope = prepareScope,
         )
     }
 

@@ -272,12 +272,17 @@ class TranscribeCoordinator(
                 )
             }
         } finally {
-            if (!done) {
-                // 失败/取消时清掉半成品音频（保留目录本身交给系统缓存回收）。
+            // 失败/取消时**保留**已下载的音频：下载页的任务行仍是 COMPLETED，重试时
+            // downloadAudioWithEngine 会直接复用缓存而不必重新下载；若这里立刻删除，
+            // 用户会看到「下载已完成但转写/解析用不了」，且每次重试都要重新拉 30MB。
+            // 音频放在应用缓存目录，系统会在空间紧张时回收。
+            if (done && !preferences.current().keepTempFiles) {
+                // 用户没开「保留临时文件」：转写稿才是产物，原始音频删掉省空间；
+                // 同时清掉下载页里对应的音频任务行，避免留下指向已删除文件的「已完成」条目。
                 audioFile.delete()
-            } else if (!preferences.current().keepTempFiles) {
-                // 用户没开「保留临时文件」：转写稿才是产物，原始音频删掉省空间。
-                audioFile.delete()
+                withContext(NonCancellable) {
+                    runCatching { downloadEngine.cancel(audioTaskId(bvid, partId)) }
+                }
             }
         }
     }
@@ -413,7 +418,7 @@ class TranscribeCoordinator(
             bvid = bvid,
             // partId 就是播放页的 cid：resolveAudioUrl(bvid, partId) 用的也是它。
             cid = partId,
-            title = "音频 $bvid-$partId",
+            title = "音频 $bvid",
             headers = AUDIO_HEADERS,
         )
 

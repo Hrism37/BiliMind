@@ -1,153 +1,80 @@
 package com.bilimind.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.bilimind.app.pipeline.PrepareEvent
-import com.bilimind.app.pipeline.PrepareStage
-import com.bilimind.app.pipeline.TranscribeCoordinator
-import com.bilimind.core.common.error.AppError
-import com.bilimind.core.common.error.ErrorCode
-import com.bilimind.core.common.model.Transcript
+import com.bilimind.app.pipeline.PrepareStatus
+import com.bilimind.app.pipeline.PrepareTaskManager
+import com.bilimind.core.ui.component.EmptyState
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Space
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
- * 准备页（`prepare/{bvid}/{partId}?mode=`）的 UI 状态。
+ * 准备页 ViewModel：只观察应用级 [PrepareTaskManager] 的状态，不拥有任务生命周期。
  *
- * 编排逻辑在 [TranscribeCoordinator]（`:app` 的组合根层）；这里只翻译事件，
- * 不重新解释阶段——进度条只认 [Running.fraction]，文案只认 [Running.label]。
- */
-sealed interface PrepareUiState {
-    data object Idle : PrepareUiState
-
-    data class Running(
-        val stage: PrepareStage,
-        val fraction: Float,
-        val label: String,
-    ) : PrepareUiState
-
-    data class Done(val transcript: Transcript, val viaSubtitle: Boolean) : PrepareUiState
-
-    data class Failed(val error: AppError) : PrepareUiState
-}
-
-/**
- * 准备页 ViewModel：执行一次 [TranscribeCoordinator.prepare]，支持取消与重试。
- *
- * 取消（用户点返回 / 系统回收）走 `job.cancel()`，下游 `CancellationException` 不翻成
- * Failed——否则取消会被显示成一次「解析失败」。
+ * 为什么不再在 `onCleared()` 里取消：页面只是进度的观察者，离开页面（切去下载页、
+ * 打开别的视频、退到后台）不代表用户想中止转写。取消只由用户显式点击「取消」触发。
  */
 class PrepareViewModel(
-    private val coordinator: TranscribeCoordinator,
+    private val manager: PrepareTaskManager,
     private val bvid: String,
     private val partId: Long,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow<PrepareUiState>(PrepareUiState.Idle)
-    val state: StateFlow<PrepareUiState> = _state.asStateFlow()
-
-    private var job: Job? = null
+    val state = manager.observe(bvid, partId)
 
     init {
-        start()
+        // 只有 Idle 才启动：重新进入页面时不偷偷重跑已完成/已失败的任务。
+        manager.ensureStarted(bvid, partId)
     }
 
-    /** 开始（或重试）一次准备流程；已有任务在跑时不重复启动。 */
-    fun start() {
-        if (job?.isActive == true) return
-        _state.value = PrepareUiState.Running(PrepareStage.SUBTITLE, 0f, "准备中…")
-        job = viewModelScope.launch {
-            try {
-                coordinator.prepare(bvid, partId).collect { event ->
-                    when (event) {
-                        is PrepareEvent.Stage -> {
-                            _state.value = PrepareUiState.Running(
-                                stage = event.stage,
-                                fraction = event.fraction.coerceIn(0f, 1f),
-                                label = event.label,
-                            )
-                        }
-                        is PrepareEvent.Done -> {
-                            _state.value = PrepareUiState.Done(event.transcript, event.viaSubtitle)
-                        }
-                        is PrepareEvent.Failed -> {
-                            _state.value = PrepareUiState.Failed(event.error)
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _state.value = PrepareUiState.Failed(
-                    AppError(
-                        code = ErrorCode.UNKNOWN,
-                        message = "准备过程出错，请重试",
-                        retryable = true,
-                        detail = e::class.java.simpleName,
-                    ),
-                )
-            }
-        }
-    }
+    /** 显式重试/重新开始。 */
+    fun start() = manager.restart(bvid, partId)
 
-    /** 用户取消或离开页面：停掉当前流程，不把取消当成失败。 */
-    fun cancel() {
-        job?.cancel()
-        job = null
-    }
-
-    override fun onCleared() {
-        cancel()
-    }
+    /** 用户显式取消本次准备。 */
+    fun cancel() = manager.cancel(bvid, partId)
 }
 
 private class PrepareViewModelFactory(
-    private val coordinator: TranscribeCoordinator,
+    private val manager: PrepareTaskManager,
     private val bvid: String,
     private val partId: Long,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        PrepareViewModel(coordinator, bvid, partId) as T
+        PrepareViewModel(manager, bvid, partId) as T
 }
 
 /**
  * 准备页路由：字幕检查 → 音频下载 → 转写（无可用字幕时）的单一进度页。
+ *
+ * 任务由 [PrepareTaskManager] 在应用作用域执行：离开本页不会取消，进度与终态保留，
+ * 再次进入页面会接着显示。
  *
  * @param onDone 流程成功落库后调用；由根导航决定去阅读页 / 再压总结页。
  * @param onBack 返回上一页（详情页）。
  */
 @Composable
 fun PrepareRoute(
-    coordinator: TranscribeCoordinator,
+    manager: PrepareTaskManager,
     bvid: String,
     partId: Long,
     onDone: () -> Unit,
@@ -155,29 +82,38 @@ fun PrepareRoute(
 ) {
     val vm: PrepareViewModel = viewModel(
         key = "prepare:$bvid:$partId",
-        factory = PrepareViewModelFactory(coordinator, bvid, partId),
+        factory = PrepareViewModelFactory(manager, bvid, partId),
     )
     val state by vm.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(state) {
-        if (state is PrepareUiState.Done) onDone()
+        if (state is PrepareStatus.Done) onDone()
     }
 
     val extra = LocalBiliMindExtra.current
+    val running = state as? PrepareStatus.Running
     Column(modifier = Modifier.fillMaxSize()) {
         TopBar(
             title = "准备中",
             subtitle = "字幕优先，没有可用字幕再转写音频",
-            onBack = {
-                vm.cancel()
-                onBack()
+            onBack = onBack,
+            actions = {
+                if (running != null) {
+                    TextButton(onClick = { vm.cancel() }) {
+                        Text(
+                            text = "取消",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extra.textSecondary,
+                        )
+                    }
+                }
             },
         )
         ReadingColumn(modifier = Modifier.fillMaxSize()) {
             Spacer(Modifier.height(Space.xl))
             when (val s = state) {
-                PrepareUiState.Idle -> Unit
-                is PrepareUiState.Running -> {
+                PrepareStatus.Idle -> Unit
+                is PrepareStatus.Running -> {
                     Text(
                         text = s.label,
                         modifier = Modifier.fillMaxWidth(),
@@ -200,26 +136,34 @@ fun PrepareRoute(
                     )
                     Spacer(Modifier.height(Space.md))
                     Text(
-                        text = "可以先去干别的，回来时进度还在；离开本页会取消本次准备。",
+                        text = "可以先去干别的，回来时进度还在；只有点右上角「取消」才会停止。",
                         modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodySmall,
                         color = extra.textSecondary,
                         textAlign = TextAlign.Center,
                     )
                 }
-                is PrepareUiState.Failed -> {
+                is PrepareStatus.Failed -> {
                     ErrorCallout(
                         error = s.error,
                         onRetry = { vm.start() },
                     )
                     Spacer(Modifier.height(Space.md))
                     Text(
-                        text = "也可以返回详情页换一种方式再试。",
+                        text = "已下载的音频会保留，重试时不必重新下载；也可以返回后换一种识别方式。",
                         style = MaterialTheme.typography.bodySmall,
                         color = extra.textSecondary,
                     )
                 }
-                is PrepareUiState.Done -> {
+                is PrepareStatus.Cancelled -> {
+                    EmptyState(
+                        title = "已取消本次准备",
+                        body = "已下载的音频仍保留在缓存中，重新开始后可以直接复用。",
+                        actionLabel = "重新开始",
+                        onAction = { vm.start() },
+                    )
+                }
+                is PrepareStatus.Done -> {
                     Text(
                         text = if (s.viaSubtitle) "已保存字幕" else "已保存转写稿",
                         style = MaterialTheme.typography.titleMedium,

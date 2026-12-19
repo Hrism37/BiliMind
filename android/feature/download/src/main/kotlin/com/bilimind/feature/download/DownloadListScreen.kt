@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import com.bilimind.core.ui.theme.Space
 fun DownloadRoute(
     viewModel: DownloadViewModel,
     onBack: () -> Unit,
+    onOpenTranscribe: (bvid: String, partId: Long) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     DownloadScreen(
@@ -67,6 +69,7 @@ fun DownloadRoute(
         onDelete = viewModel::delete,
         onDismissError = viewModel::dismissError,
         onBack = onBack,
+        onOpenTranscribe = onOpenTranscribe,
     )
 }
 
@@ -93,6 +96,7 @@ fun DownloadScreen(
     onDelete: (String) -> Unit,
     onDismissError: () -> Unit,
     onBack: () -> Unit,
+    onOpenTranscribe: (bvid: String, partId: Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val gutter = if (rememberIsExpandedLayout()) Layout.tabletGutter else Layout.phoneGutter
@@ -161,6 +165,7 @@ fun DownloadScreen(
                                 onRetry = onRetry,
                                 onCancel = onCancel,
                                 onDelete = onDelete,
+                                onOpenTranscribe = onOpenTranscribe,
                             )
                             // 只在行与行之间画线，列表末尾和空态都不留多余的横线。
                             if (index < state.rows.lastIndex) {
@@ -235,9 +240,13 @@ private fun DownloadRow(
     onRetry: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onOpenTranscribe: (bvid: String, partId: Long) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
     val failure = failureErrorOf(row.state, row.errorText)
+    // 转写用的音频任务 taskId 固定为 `audio-{bvid}-{partId}`；下载完成后给出直接的
+    // 「去转写」入口，避免用户以为下载完就自动开始转写/解析。
+    val audioTarget = remember(row.taskId) { parseAudioTaskId(row.taskId) }
     // busy 时把 ErrorCallout 的重试也拿掉，和底部按钮一样进入「处理中」不可点状态。
     // 显式写成 val 再赋值，避免嵌套 lambda 在 if 分支里依赖类型推断。
     val retryAction: (() -> Unit)? = if (busy) {
@@ -326,7 +335,16 @@ private fun DownloadRow(
             color = extra.textTertiary,
         )
 
-        if (row.state == DownloadState.COMPLETED && row.targetPath.isNotBlank()) {
+        if (row.state == DownloadState.COMPLETED && audioTarget != null) {
+            // 转写音频是中间产物，直接展示 /data/user/0/... 缓存路径对用户没有意义，
+            // 写清楚它接下来要干什么、什么时候清理更有序。
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                text = "已缓存，用于转写；受「保留临时文件」设置控制",
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.textTertiary,
+            )
+        } else if (row.state == DownloadState.COMPLETED && row.targetPath.isNotBlank()) {
             Spacer(Modifier.height(Space.xs))
             Text(
                 text = row.targetPath,
@@ -363,6 +381,19 @@ private fun DownloadRow(
                 )
             }
             Spacer(Modifier.weight(1f))
+            if (row.state == DownloadState.COMPLETED && audioTarget != null) {
+                TextButton(
+                    onClick = { onOpenTranscribe(audioTarget.first, audioTarget.second) },
+                    enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = Space.md),
+                ) {
+                    Text(
+                        text = "去转写",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (busy) extra.textTertiary else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             val actions = actionsFor(row.state)
             for (action in actions) {
                 TextButton(
@@ -545,4 +576,19 @@ private fun LoadingBox() {
             color = extra.textTertiary,
         )
     }
+}
+
+/**
+ * 解析转写音频任务 id（`audio-{bvid}-{partId}`）为 `(bvid, partId)`。
+ * 其它下载任务或格式不符的 id 返回 null，UI 不显示「去转写」。
+ */
+internal fun parseAudioTaskId(taskId: String): Pair<String, Long>? {
+    if (!taskId.startsWith("audio-")) return null
+    val rest = taskId.removePrefix("audio-")
+    val sep = rest.lastIndexOf('-')
+    if (sep <= 0 || sep == rest.lastIndex) return null
+    val bvid = rest.substring(0, sep)
+    val partId = rest.substring(sep + 1).toLongOrNull() ?: return null
+    if (bvid.isBlank() || partId <= 0L) return null
+    return bvid to partId
 }

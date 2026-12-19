@@ -3,6 +3,9 @@ package com.bilimind.app.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
@@ -14,6 +17,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,6 +56,7 @@ import com.bilimind.app.tile.TileClipResult
 import com.bilimind.app.tile.TileRequest
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.repo.ParseMode
+import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.feature.chat.ChatRoute
 import com.bilimind.feature.chat.ChatViewModel
@@ -76,6 +84,7 @@ import com.bilimind.feature.transcript.TranscriptRoute
 import com.bilimind.feature.transcript.TranscriptViewModel
 import com.bilimind.feature.transcript.TranscriptViewModelFactory
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * 应用根导航（唯一 [NavHost]）。
@@ -211,12 +220,16 @@ fun BiliMindRoot(
     }
 
     val showBottomBar = currentRoute in BottomTab.entries.map { it.route }
+    val expandedLayout = rememberIsExpandedLayout()
     val extra = LocalBiliMindExtra.current
 
+    // 一级导航随窗口宽度切换：手机/分屏用底部导航栏，≥840dp 的平板/大窗用左侧导航轨。
+    // 断点来自窗口宽度类（Layout.expandedBreakpointDp），不按设备名判断；两套导航共用同一
+    // NavigationBarItem/NavigationRailItem 语义与选中态，页面内容不再被底部栏占掉高度。
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (showBottomBar) {
+            if (showBottomBar && !expandedLayout) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     BottomTab.entries.forEach { tab ->
                         val selected = currentRoute == tab.route
@@ -238,11 +251,38 @@ fun BiliMindRoot(
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.HOME,
-            modifier = Modifier.padding(innerPadding),
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
         ) {
+            if (showBottomBar && expandedLayout) {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    BottomTab.entries.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { navigateTab(tab) },
+                            icon = { Icon(tab.icon, contentDescription = null) },
+                            label = { Text(stringResource(tab.labelRes)) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = extra.textSecondary,
+                                unselectedTextColor = extra.textSecondary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        )
+                    }
+                }
+            }
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
             // ---------------------------------------------------------------- 一级：首页
             composable(Routes.HOME) {
                 val vm: HomeViewModel = viewModel(
@@ -294,6 +334,13 @@ fun BiliMindRoot(
                 DownloadRoute(
                     viewModel = vm,
                     onBack = { navigateTab(BottomTab.Home) },
+                    onOpenTranscribe = { bvid, partId ->
+                        if (bvid.isNotBlank() && partId > 0L) {
+                            navController.navigate(
+                                Routes.prepare(bvid = bvid, partId = partId, mode = ParseMode.AI),
+                            )
+                        }
+                    },
                 )
             }
 
@@ -417,7 +464,7 @@ fun BiliMindRoot(
                     ParseMode.valueOf(entry.arguments?.getString("mode") ?: "")
                 }.getOrDefault(ParseMode.TEXT_ONLY)
                 PrepareRoute(
-                    coordinator = graph.transcribeCoordinator,
+                    manager = graph.prepareTaskManager,
                     bvid = bvid,
                     partId = partId,
                     onBack = { navController.popBackStack() },
@@ -483,10 +530,25 @@ fun BiliMindRoot(
                         transcriptRepository = graph.transcriptRepository,
                     ),
                 )
+                val summaryScope = rememberCoroutineScope()
                 SummaryRoute(
                     viewModel = vm,
                     onBack = { navController.popBackStack() },
                     onOpenChat = { navController.navigate(Routes.chat(bvid, partId)) },
+                    onGoPrepare = {
+                        summaryScope.launch {
+                            val cid = if (partId > 0L) {
+                                partId
+                            } else {
+                                graph.videoRepository.getVideo(bvid)?.parts?.firstOrNull()?.cid ?: 0L
+                            }
+                            if (cid > 0L) {
+                                navController.navigate(
+                                    Routes.prepare(bvid = bvid, partId = cid, mode = ParseMode.AI),
+                                )
+                            }
+                        }
+                    },
                     bvid = bvid,
                     partId = partId,
                 )
@@ -519,6 +581,7 @@ fun BiliMindRoot(
                     onSeekToMs = null,
                     bvid = bvid,
                 )
+            }
             }
         }
     }

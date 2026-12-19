@@ -81,6 +81,7 @@ fun SummaryRoute(
     viewModel: SummaryViewModel,
     onBack: () -> Unit,
     onOpenChat: () -> Unit = {},
+    onGoPrepare: () -> Unit = {},
     modifier: Modifier = Modifier,
     bvid: String? = null,
     partId: Long = 0L,
@@ -105,6 +106,7 @@ fun SummaryRoute(
         onCancel = viewModel::cancel,
         onRegenerate = viewModel::regenerate,
         onOpenChat = onOpenChat,
+        onGoPrepare = onGoPrepare,
         videoTitle = videoTitle,
         modifier = modifier,
     )
@@ -138,6 +140,7 @@ fun SummaryScreen(
     onCancel: () -> Unit,
     onRegenerate: () -> Unit,
     onOpenChat: () -> Unit = {},
+    onGoPrepare: () -> Unit = {},
     videoTitle: String = "",
     modifier: Modifier = Modifier,
 ) {
@@ -281,7 +284,25 @@ fun SummaryScreen(
                 is SummaryUiState.Failed -> {
                     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         ReadingColumn(modifier = Modifier.padding(vertical = Space.xl)) {
-                            ErrorCallout(error = state.error, onRetry = onRetry)
+                            if (state.error.detail == "missing_transcript") {
+                                // 缺转写是「还没做前置步骤」，不是系统故障：给一个能直接开始的
+                                // 主操作，而不是让用户对着「重试」猜该先去哪里。
+                                EmptyState(
+                                    title = "这条视频还没有转写稿",
+                                    body = "已下载的音频会直接复用；开始转写后会自动回到这里生成总结。",
+                                    actionLabel = "开始转写并总结",
+                                    onAction = onGoPrepare,
+                                )
+                                TextButton(onClick = onRetry) {
+                                    Text(
+                                        text = "已手动转写，重新检查",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = extra.textSecondary,
+                                    )
+                                }
+                            } else {
+                                ErrorCallout(error = state.error, onRetry = onRetry)
+                            }
                         }
                     }
                 }
