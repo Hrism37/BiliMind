@@ -62,6 +62,29 @@ class DownloadRepositoryImpl(
         }
 
     /**
+     * 读回完整任务描述，供下载引擎在进程重启后恢复续传（见接口 KDoc）。
+     *
+     * `DownloadTaskEntity` 入队时已经持久化了 `url` / 脱敏后的 `headers` / `chunkCount` /
+     * `concurrency` / 归属信息，这里逐字段映射回 [DownloadSpec]；任务行已删除时返回 `null`，
+     * 由调用方按「记录不存在」如实报错。
+     */
+    override suspend fun loadSpec(taskId: String): DownloadSpec? = withContext(dispatchers.io) {
+        val task = dao.findTask(taskId) ?: return@withContext null
+        DownloadSpec(
+            taskId = task.taskId,
+            url = task.url,
+            targetPath = task.targetPath,
+            totalBytes = task.totalBytes,
+            chunkCount = task.chunkCount,
+            concurrency = task.concurrency,
+            bvid = task.bvid,
+            cid = task.cid,
+            title = task.title,
+            headers = task.headers,
+        )
+    }
+
+    /**
      * 入队。
      *
      * 一次性完成三件事，且必须原子：

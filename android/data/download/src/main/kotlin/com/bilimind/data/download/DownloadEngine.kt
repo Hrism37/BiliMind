@@ -137,15 +137,17 @@ class DownloadEngine(
     private val pauseTokens: ConcurrentHashMap<String, PauseToken> = ConcurrentHashMap()
 
     /**
-     * 内存里的任务描述。
+     * 本进程内的任务描述缓存。
      *
-     * 为什么需要缓存：`DownloadRepository` 只有 `observeTask()` 返回的 [com.bilimind.core.common.model.DownloadTaskView]，
-     * 里面**没有 `url`、没有 `headers`、没有 `chunkCount`**，引擎无法从库里还原出一个完整的
-     * [DownloadSpec] 去续传。这不是引擎偷懒，是契约还没有「读回 spec」的方法
-     * （与 `ChunkProgressStore` KDoc 里记的同一个缺口）。
+     * 为什么还需要缓存：`DownloadRepository.observeTask()` 返回的
+     * [com.bilimind.core.common.model.DownloadTaskView] 不含 `url` / `headers` / `chunkCount`，
+     * 搬字节必须用完整 [DownloadSpec]。同进程内入队/恢复时顺手缓存可免去重复查库；
+     * **跨进程重启后缓存为空**，[resume] 会回落到 [DownloadRepository.loadSpec]，
+     * 从库里读回入队时持久化的描述（`url` / 脱敏 `headers` / 块数 / 并发 / 归属）。
      *
-     * 后果：**跨进程重启后 [resume] 需要调用方重新传入 spec**，见 [resume] 的第二个参数。
-     * 已报告给契约维护方；补上读接口后这里可以退化成纯缓存。
+     * 注意：[DownloadRepository.enqueue] 写库时会对 `headers` 按白名单脱敏（Cookie / Authorization
+     * 不落库），所以进程重启后读回的 [DownloadSpec.headers] 可能比入队时少几个头——这是有意的
+     * 安全边界，续传仍会带上 Referer / User-Agent 等允许的请求头。
      */
     private val specCache: ConcurrentHashMap<String, DownloadSpec> = ConcurrentHashMap()
 
@@ -207,9 +209,9 @@ class DownloadEngine(
     /**
      * 继续下载。
      *
-     * @param spec 跨进程重启后必须由调用方提供：内存缓存已随上个进程消失，
-     *   而库里没有 `url` / `headers` / `chunkCount`（见 [specCache] 的说明）。
-     *   同进程内传 null 即可，走缓存。
+     * @param spec 可选覆盖：缺省时先查内存缓存，再向仓库 [DownloadRepository.loadSpec] 读回
+     *   入队时落库的任务描述，因此**进程重启后也能续传**（`url` / `headers` / 块数 / 并发都在库里）。
+     *   只有任务记录已不存在或读不出描述时才会返回「缺少下载地址」。
      *
      * 已下载的字节数不需要重新告知：它记在 `.part` 伴生进度文件里，
      * [ChunkedDownloader] 会在 `prepareForResume` 阶段自己读回来，从断点接着写。
@@ -220,9 +222,9 @@ class DownloadEngine(
             if (spec != null) specCache[taskId] = spec
             return AppResult.Success(Unit)
         }
-        val resolved = spec ?: specCache[taskId]
+        val resolved = spec ?: specCache[taskId] ?: tasks.loadSpec(taskId)
         if (resolved == null) {
-            AppLogger.w(TAG, "任务 $taskId 缺少下载描述，无法恢复（进程重启后需要调用方重新提供 spec）")
+            AppLogger.w(TAG, "任务 $taskId 缺少下载描述，无法恢复（任务记录不存在或已损坏）")
             return AppResult.Failure(
                 AppError(
                     code = ErrorCode.DOWNLOAD_INCOMPLETE,

@@ -52,6 +52,20 @@ interface DownloadRepository {
     /** 应用重启后恢复未完成任务。 */
     suspend fun restorePending(): AppResult<Int>
 
+    /**
+     * 读回任务的完整下载描述（[DownloadSpec]）。
+     *
+     * [observeTask] 返回的 [DownloadTaskView] 是给 UI 看的，不含 `url` / `headers` /
+     * `chunkCount` 等搬字节必需的信息；而进程重启后下载引擎内存里的 `specCache` 已清空，
+     * 没有这个方法就无法从库里还原 [DownloadSpec]，跨进程续传只能报「缺少下载地址」。
+     *
+     * 入库的 `url` 与 `headers` 在入队时已按白名单脱敏（Cookie / Authorization 不落库），
+     * 读回后只用于续传请求，不得写进日志或 UI。
+     *
+     * @return 任务不存在时返回 `null`（调用方按「任务记录已不存在」处理，不要伪造空描述）。
+     */
+    suspend fun loadSpec(taskId: String): DownloadSpec?
+
     // --- 下载引擎回报进度的入口 -----------------------------------------------
     // 契约最初的 7 个方法是「用户操作」，缺了「引擎 → 持久层」的反向通道：
     // 引擎无法把进度、状态、Range 能力写回库，UI 就永远看不到真实进度。

@@ -21,7 +21,9 @@ class BiliMindApplication : Application() {
         super.onCreate()
         graph = AppGraph(this)
         // 冷启动恢复：把上次进程残留的「下载中/合并中」任务重置为「已暂停」，再让 UI 展示。
-        // 只做数据库重置，不自动续传（续传需要直链，库里不存，详见 DownloadEngine 的 KDoc）。
+        // 只做数据库重置，不自动续传：用户可能正在用流量，也可能只是打开应用看一眼；
+        // 恢复后由用户点「继续」，引擎会从库里读回入队时持久化的任务描述接着下载
+        // （见 DownloadEngine 的 KDoc）。
         graph.restorePendingDownloadsOnStartup()
         installCrashLogger()
     }

@@ -37,6 +37,11 @@ internal class EngineBackedDownloadRepository(
     override suspend fun enqueue(spec: DownloadSpec): AppResult<String> = delegate.enqueue(spec)
 
     /**
+     * 读回持久化的任务描述：观察与读库归仓库，页面/诊断可直接用它核对续传所需字段。
+     */
+    override suspend fun loadSpec(taskId: String): DownloadSpec? = delegate.loadSpec(taskId)
+
+    /**
      * 暂停：委托引擎。引擎先落库（状态机校验失败会如实返回 Failure），成功后再通知协程暂停。
      * 对「库里存在但本进程没跑过」的任务（如重启后残留），只改状态不报错，语义一致。
      */
@@ -45,9 +50,10 @@ internal class EngineBackedDownloadRepository(
     /**
      * 继续/重试：委托引擎。
      *
-     * 同进程内引擎持有 `specCache`，可以直接续跑；进程重启后缓存已失，引擎会返回
-     * 「缺少下载地址，请重新添加这个下载任务」——这是诚实的结果（库里本来就不存直链），
-     * 不能假装恢复成功。
+     * 同进程内引擎持有 `specCache`，可以直接续跑；进程重启后缓存已失，引擎会通过
+     * `DownloadRepository.loadSpec` 从库里读回入队时持久化的 `url` / 脱敏 `headers` /
+     * 块数 / 并发，再按 `.part` 与进度文件断点续传。只有任务记录缺失时才会如实返回
+     * 「缺少下载地址，请重新添加这个下载任务」，不会假装恢复成功。
      */
     override suspend fun resume(taskId: String): AppResult<Unit> = engine.resume(taskId)
 
