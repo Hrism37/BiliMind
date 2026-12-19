@@ -952,9 +952,9 @@ class ConnectionTester(
             uncertain: Boolean,
         ): String = when {
             ok -> "$label$okWord"
-            reason == ConnectionTester.NOT_RUN -> "$label未执行"
-            reason == ConnectionTester.STREAM_DISABLED_REASON -> "$label未执行（$reason）"
-            uncertain -> "$label无法确认（$reason）"
+            reason == ConnectionTester.NOT_RUN -> "${label}未执行"
+            reason == ConnectionTester.STREAM_DISABLED_REASON -> "${label}未执行（$reason）"
+            uncertain -> "${label}无法确认（$reason）"
             else -> "$label$failWord（$reason）"
         }
 
