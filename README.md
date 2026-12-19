@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.0 debug，截至 `fc8f8c6`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 → RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：BM25 检索未装配（用数据库关键词检索）、SenseVoice 本地推理未打包运行时与模型、首页磁铁动画未实现、全套链路未在真机验证，详见 [已知缺口](#12-已知缺口当前构建截至-fc8f8c6)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.0 debug，截至 `430b2ad`）**：GitHub Actions 云编译通过（`assemble` + `unit-tests`，700+ 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），debug APK 可安装。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型、首页磁铁动画未实现、全套链路未在真机验证，详见 [已知缺口](#12-已知缺口当前构建截至-430b2ad)。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -39,7 +39,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 说明：
 
 - 「仅转文字」模式只产出转写稿，不调用大模型；「AI 智能解析」模式转写后继续生成总结。
-- 转录与检索数据保存在本机 Room 数据库；本机使用 `core:database` 的关键词检索（关键词 + 子串打分）。`data:rag` 的 BM25 实现已完成并有单测，但**当前未装配**。
+- 转录与检索数据保存在本机 Room 数据库；对话检索已装配 `data:rag` 的 BM25 实现（候选池 + 词频饱和/长度归一化/IDF 加权；候选池受 `LIKE` 召回限制，分数只在单次查询内可比，详见该模块 KDoc）。
 - 音频提取的 fMP4 demux、重采样与切段为自研，不引入 FFmpeg / Media3。
 
 ---
@@ -64,7 +64,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 | `data:llm`（OpenAI 兼容） | OpenAI 兼容 / DeepSeek provider：流式 SSE 与非流式、`stream_options.include_usage`、超时 1s–300s 钳制、错误映射 | ✅ |
 | `data:llm`（总结） | Map-Reduce 总结（`MAX_CHUNK_CHARS=2000`、`CHUNK_OVERLAP_CHARS=200`，默认上下文 32k、安全系数 0.6），笔记仍超限时树形合并；防幻觉提示词；章节结构（概述等） | ✅ |
 | `data:llm`（对话） | RAG 对话：`topK=8`、历史最多 12 条消息、引用 `[n]` 编号与片段、流式、持久化 | ✅（实际检索器为 `core:database` 的关键词实现） |
-| `data:rag` | BM25 索引/检索、中文分词 | 🟡 未装配 |
+| `data:rag` | BM25 索引/检索、中文分词 | ✅ 已装配（对话检索） |
 | `data:llm`（WorkBuddy） | 非官方客户端协议：OAuth 三步、token 刷新、模型目录、SSE 流式、`stream=false` 在 provider 内聚合、错误码映射 | ⚠️ 协议层与单测已完成，OAuth 账号登录/轮询/退出已接入「设置 → WorkBuddy 账号」；仍属**非官方客户端协议**，存在账号风控与合规风险（见 5.3），未知 providerId 不会被静默回落 |
 | `feature:summary` | 总结页：生成/失败重试/重新生成（二次确认覆盖）、流式输出、章节折叠、复制全文、可选中复制 | ✅ |
 | `feature:chat` | 对话页：消息流、引用 chip（可点击 seek 到时间戳）、失败重试、清空二次确认、底部输入（最多 4 行）+ 发送/停止、复制引用 | ✅（点击跳转能否定位取决于转写是否有真实时间戳） |
@@ -99,7 +99,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 :data:media             fMP4 demux、AAC 解码、重采样、WAV、能量切段
 :data:asr               ASR 配置/工厂、DeepSeek ASR、SenseVoice 反射桥接、时间戳合并
 :data:llm               OpenAI 兼容 provider、DeepSeek/WorkBuddy、总结 Map-Reduce、RAG 对话引擎
-:data:rag               BM25 索引与检索（当前未装配）
+:data:rag               BM25 索引与检索（已装配为对话检索器）
 :feature:home           首页
 :feature:parse          解析详情
 :feature:download       下载列表
@@ -234,7 +234,7 @@ graph TD
 - 两个 job：
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug` → 上传 `bilimind-debug-apk`（APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
-- 最近一次成功的 assemble 产物：commit `fc8f8c6`（run `50418070660`），`bilimind-debug.apk`，**23,902,677 字节**；本地存档在 `/sdcard/DSH/BiliMind/release/`。
+- 最近一次成功的 assemble 产物：commit `430b2ad`（run `50419096498`），`bilimind-debug.apk`，**23,902,677 字节**；本地存档在 `/sdcard/DSH/BiliMind/release/`。
 - `unit-tests` 最近一次运行（同 commit）为 **success**：46 个测试套件、**708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
 
 ### 4.3 安装说明
@@ -343,8 +343,8 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 
 - CI 两个 job：`assemble`（debug APK，artifact `bilimind-debug-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
-- 用例数（CI run `50418070660`，commit `fc8f8c6` 的 `unit-test-reports` 汇总）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
-- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `fc8f8c6`）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
+- 用例数（CI run `50419096498`，commit `430b2ad` 的 `unit-test-reports` 汇总）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `430b2ad`，run `50419096498`）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
 - 未在 CI 验证、需真机手工验证的项目（完整步骤见 [测试报告](docs/07-测试报告.md) 第 2 节）：
   - B 站线上接口、WBI、字幕登录与风控（`-352`/412 等）；
   - 真实 `.m4s` 样本的 fMP4 demux、MediaCodec 解码、重采样与长音频切段；
@@ -408,15 +408,14 @@ BiliMind/
 
 ---
 
-## 12. 已知缺口（当前构建，截至 `fc8f8c6`）
+## 12. 已知缺口（当前构建，截至 `430b2ad`）
 
-> 本版已接入：连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50418070660`，708 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
+> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50419096498`，708 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
 
 ### 12.1 仍未打通 / 有明确限制的能力
 
 | 缺口 | 影响 | 相关位置 |
 |---|---|---|
-| `data:rag` BM25 未装配 | 对话使用数据库关键词+子串打分检索，召回有限 | `AppGraph.ragRetriever = RagRetrieverImpl` |
 | SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（若 `autoFallbackToAsr` 开启则回退 DeepSeek 云端）；无模型下载/导入 UI | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
 | 下载页不能新建任务；跨进程续传缺直链 | 下载任务由转写流程创建；进程重启后任务被重置为暂停，点「继续」会如实提示重新添加（`DownloadRepository` 不保存 url/headers/spec） | `feature/download`、`data/download/DownloadEngine.kt`（`specCache`） |
 | 首页磁铁动画未实现 | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现 | `feature/home` |
@@ -426,7 +425,8 @@ BiliMind/
 
 ### 12.2 文档与代码不一致提示
 
-- `docs/01` 中「BM25 检索」「首页磁铁 96dp 动画」等仍属于方案/规划描述；其余能力（连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
+- `docs/01` 中「首页磁铁 96dp 动画」仍属于方案/规划描述；其余能力（BM25 检索、连接测试、WorkBuddy 账号、B 站 Cookie、分块下载、自动回退）已按本文第 2 节与 [测试报告](docs/07-测试报告.md) 的当前状态接线。
+- BM25 检索是「候选池上的 BM25」：候选池通过 `TranscriptRepository.searchSegments` 的 `LIKE` 召回，未命中的片段进不了候选池；IDF/avgdl 在候选池上统计，分数只在单次查询内可比（见 `data/rag/Bm25RagRetriever.kt` KDoc）。若后续要真正的全库 BM25，需给 `TranscriptRepository` 补 `getAllSegments(bvid)`。
 - 需求文档「第十九章 A–F 验收清单」未保存在仓库，无法逐字对照；测试报告按能力域给出近似覆盖矩阵。
 - 模块总数实际为 **21 个**（见 `android/settings.gradle.kts`），不是规划口径中的约 24 个。
 - `docs/05-ui-ux-upgrade-plan.md` 是 UI/UX 增量规划文档，其中「排期 / 验收」不代表已全部落地；现状以本文第 2 节为准。
