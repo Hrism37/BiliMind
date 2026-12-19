@@ -1,5 +1,11 @@
 name: build
 
+# 构建 debug + release APK。
+# release 签名所需的 secrets（由仓库维护者配置，勿提交到仓库）：
+#   RELEASE_KEYSTORE_BASE64：release keystore（PKCS12/JKS）的 base64
+#   RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD
+# 未配置时 release 回退为 debug 签名（仅限自用，勿分发）。
+
 on:
   workflow_dispatch:
   push:
@@ -46,20 +52,45 @@ jobs:
             echo "USE_SYSTEM_GRADLE=1" >> "$GITHUB_ENV"
           fi
 
-      - name: 编译 debug APK
+      - name: 解码 release 签名密钥
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${RELEASE_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/bilimind-release.jks"
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/bilimind-release.jks" >> "$GITHUB_ENV"
+            echo "已解码 release 签名密钥"
+          else
+            echo "::warning::未配置 RELEASE_KEYSTORE_BASE64；release 将回退为 debug 签名，仅限自用，勿分发"
+          fi
+
+      - name: 编译 debug 与 release APK
         run: |
           set -euo pipefail
           cd android
-          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee /tmp/build.log
+          ./gradlew --no-daemon --stacktrace assembleDebug assembleRelease 2>&1 | tee /tmp/build.log
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
 
-      - name: 上传 APK
+      - name: 上传 debug APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bilimind-debug-apk
-          path: android/app/build/outputs/apk/**/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 上传 release APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilimind-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
           retention-days: 14
 

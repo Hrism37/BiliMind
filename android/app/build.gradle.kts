@@ -1,3 +1,4 @@
+import java.io.File
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -21,6 +22,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // release 签名：CI 从 GitHub Actions secrets 解码 keystore 后通过环境变量注入
+    // （RELEASE_STORE_FILE / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD）。
+    // 本地没有这些变量时回退 debug 签名，仅用于本机自测，不得对外分发。
+    val releaseSigningFile = System.getenv("RELEASE_STORE_FILE")
+        ?.takeIf { it.isNotBlank() }
+        ?.let(::File)
+        ?.takeIf { it.isFile }
+    signingConfigs {
+        if (releaseSigningFile != null) {
+            create("release") {
+                storeFile = releaseSigningFile
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -34,7 +53,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // 无签名配置：CI 只出 debug APK，release 需要用户自备 keystore。
+            // 有 secrets 时用项目 release 密钥；否则回退 debug 签名（仅本机自测）。
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

@@ -79,7 +79,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 
 - 不绕过 B 站登录、付费、充电、DRM 或地区/权限限制；不内置账号 Cookie。
 - 不提供离线视频播放器；下载目标是音频/转写与总结所需数据。
-- 不提供 release 签名、混淆与上架配置（当前仅 debug 构建）。
+- 不做应用商店上架配置（商店素材、隐私政策页等）；release 构建在 CI 用项目自有密钥签名，并开启 R8 混淆与资源压缩。
 
 ---
 
@@ -232,19 +232,23 @@ graph TD
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)。
 - 触发：push 到 `main` 且改动 `android/**` 或 workflow；也可在 Actions 页面手动 `workflow_dispatch`。
 - 两个 job：
-  - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug` → 上传 `bilimind-debug-apk`（APK，保留 14 天）与 `build-log`。
+  - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
+- release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
 - 最近一次成功的 assemble 产物：commit `430b2ad`（run `50419096498`），`bilimind-debug.apk`，**23,902,677 字节**；本地存档在 `/sdcard/DSH/BiliMind/release/`。
 - `unit-tests` 最近一次运行（同 commit）为 **success**：46 个测试套件、**708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
 
 ### 4.3 安装说明
 
 ```bash
+# debug（包名 com.bilimind.app.debug，可与 release 并存）
 adb install -r bilimind-debug.apk
+# release（包名 com.bilimind.app，R8 混淆 + 资源压缩 + 项目密钥签名）
+adb install -r bilimind-release-0.1.0.apk
 ```
 
-- APK 为 **debug 签名**（Android Studio 自动生成的 debug keystore），仅用于测试与演示，**不可用于正式发布**；当前未开启代码混淆与资源压缩。
-- 包名为 `com.bilimind.app.debug`（debug 构建追加 `.debug` 后缀），可与正式包并存（若后续有正式签名）。
+- **release APK**：包名 `com.bilimind.app`，versionName `0.1.0`，由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。升级覆盖安装须使用同一密钥签名的 APK；卸载重装会丢失本地数据。
+- **debug APK**：包名 `com.bilimind.app.debug`（追加 `.debug` 后缀），debug 签名、未混淆、未压缩资源，仅用于测试与演示，**不可用于正式发布**。
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；**不申请存储权限**（应用私有目录 + 系统分享导出）。
 
 ---
@@ -341,7 +345,7 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 
 ## 8. 测试说明
 
-- CI 两个 job：`assemble`（debug APK，artifact `bilimind-debug-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
+- CI 两个 job：`assemble`（debug + release APK，artifacts `bilimind-debug-apk` / `bilimind-release-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
 - 用例数（CI run `50419096498`，commit `430b2ad` 的 `unit-test-reports` 汇总）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
 - **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `ae11b53`，run `50424735735`；代码树与 `430b2ad` 一致）。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
@@ -388,7 +392,7 @@ BiliMind/
 
 ## 10. 许可证
 
-- **项目自身 LICENSE**：仓库目前**没有 `LICENSE` 文件**，默认保留所有权利；**建议发布前补上**（例如 Apache-2.0，或由所有者决定），并在 README 标明 SPDX 标识。
+- **项目自身 LICENSE**：**Apache-2.0**（`SPDX-License-Identifier: Apache-2.0`），全文见仓库根 [LICENSE](LICENSE)，版权声明 `Copyright 2026 BiliMind`，归属声明见 [NOTICE](NOTICE)。
 - 第三方依赖以 Apache-2.0 为主；**JUnit 4 为 EPL-1.0**；具体版本、模块与许可证表见 **[docs/06-许可证清单.md](docs/06-许可证清单.md)**。
 - **SenseVoice 模型权重许可证已核实（2026-12-19）**：官方模型卡指向 FunASR 模型开源协议 v1.1（可自由使用/修改/分享，但 §2.2 要求署名来源与作者、保留模型名称；§3 为免责声明；维护者澄清遵守协议时允许商用官方权重）；SenseVoice 源码为 MIT；ModelScope 元数据标 Apache-2.0 与 HF 不一致；sherpa-onnx 作者转换版无独立许可文本，需另行核对。原文存档见 [docs/licenses/](./docs/licenses/README.md)，详述见 `docs/06` 第 5 节与 `docs/02` R-05b。本仓库**不打包、不下载模型**；若后续分发官方或转换权重，须在「关于/开源许可」页显示署名、来源与许可。
 - 当前构建**没有**引入 sherpa-onnx / ONNX Runtime / FFmpeg 等第三方推理或媒体库；若后续引入，需补齐其许可证（sherpa-onnx 代码 Apache-2.0、ONNX Runtime MIT，需核实版本与 NOTICE）。
@@ -401,7 +405,7 @@ BiliMind/
 - 本项目仅供学习、个人内容整理与技术研究；请只处理你有权访问的内容，**不绕过 B 站登录、付费、DRM、地区或权限控制**，不内置账号 Cookie，不逆向私有加密接口。
 - 多 P / 合集：解析层识别多 P 并选择分 P，转写/总结/对话/阅读按 `(bvid, partId)` 维度存储；**合集整体批量处理未实现**；音频/字幕获取能力受接口与登录态限制。
 - 未在真机验证的项目见第 8 节与 [测试报告](docs/07-测试报告.md) 第 2 节；尤其是本地 SenseVoice、真实媒体样本 demux/解码、B 站线上风控、WorkBuddy。
-- debug APK **未混淆、未压缩资源、非发布签名**，可能包含调试信息；请勿用于正式分发。
+- debug APK **未混淆、未压缩资源、非发布签名**，可能包含调试信息，请勿用于正式分发；release APK 已开启 R8 混淆与资源压缩并由项目密钥签名，同样建议仅自用/小范围分发，正式上架前仍需补齐商店素材与隐私政策页。
 - WorkBuddy 为非官方客户端协议，有账号风控与合规风险；当前构建已在「设置 → WorkBuddy 账号」提供 OAuth 授权入口，但仍属非官方客户端，接口可能随时变更或触发风控，请谨慎使用。DeepSeek / OpenAI 兼容 provider 是推荐主线。
 - 当前版本存在尚未装配的功能与已知缺口（见 12.1）；文档与代码如有出入，以代码为准，并欢迎在 issue 中报告。
 - 模型生成内容（总结、回答）可能不准确；防幻觉提示词只能降低风险，请自行核对引用与原文，不要将其作为专业结论。

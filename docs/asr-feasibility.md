@@ -624,7 +624,7 @@ data class AsrChunk(
 
 1. MediaExtractor/stagefright 对 fMP4 的确切支持范围 —— AOSP 源码路径 404，**未拿到行号级证据**。
 2. AAR 里 `OfflineModelConfig` 全部 27 个参数的 Kotlin 默认值 —— 只 `javap` 到签名，未取 full 构造重载。
-3. SenseVoice 权重许可证原文 —— HF `LICENSE` 请求 307 重定向未跟随。
+3. ~~SenseVoice 权重许可证原文~~ **已核实（2026-12-19）**：HF 仓库 `LICENSE` 仅指向 FunASR 仓库，原文取自 FunASR `MODEL_LICENSE` v1.1；详见 §2.3、`docs/licenses/` 与 `docs/06-许可证清单.md` 第 5 节。
 4. `sherpa-onnx-v2.0.4-android.tar.bz2` 解压后的目录结构 —— 未下载（53 MB，网络太慢）。
 5. Paraformer / Zipformer 中文 int8 的精确体积与中文准确率 —— 未下载对比。
 6. 本项目 m4s 的 `esds`/AudioSpecificConfig 提取路径 —— 样本里没找到 `esds` box，**这是待闭环细节**。
