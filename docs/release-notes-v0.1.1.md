@@ -45,7 +45,7 @@ adb install -r bilimind-release-0.1.1.apk
 
 - 跨进程续传的真机实测（杀进程 → 重开 → 点继续 → `.part` 续写与校验）、真实 Range 服务、弱网/直链过期等；
 - B 站线上接口与风控、真实 fMP4 样本 demux、设备 MediaCodec、Keystore、ASR 全链路、WorkBuddy 真实登录、通知/前台服务/磁贴/权限流程、UI 逐页走查。
-- 手工验证步骤见 [docs/07-测试报告.md](docs/07-测试报告.md) 第 2 节（2.1–2.15）。
+- 手工验证步骤见 [docs/07-测试报告.md](07-测试报告.md) 第 2 节（2.1–2.15）。
 
 ## 5. 已知限制与缺口
 
