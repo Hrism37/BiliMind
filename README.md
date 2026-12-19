@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR，或预留的 SenseVoice 本地 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.1.0，代码/测试基线 `6e477d7`）**：GitHub Actions 云编译通过（`assembleDebug assembleRelease` + `unit-tests`，708 个 JVM 单测全绿，见 [测试报告](docs/07-测试报告.md)），并已发布 **[v0.1.0](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0)**：release APK 2,388,747 字节（R8 混淆 + 资源压缩 + 项目密钥 v2 签名）与 debug APK 23,902,677 字节均可安装。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供）、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-6e477d7)。文档与工具收尾提交 `8a0ce93`（修复大文件上传；`f32cd65` 为 release 文档提交）。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.1.1，代码/测试基线 `39e75c9`）**：GitHub Actions 云编译通过（`assembleDebug assembleRelease` + `unit-tests`，**710 个 JVM 单测全绿**，见 [测试报告](docs/07-测试报告.md)），并已发布 **[v0.1.1](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.1)**（上一版 [v0.1.0](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0)）：release APK 2,388,747 字节（R8 混淆 + 资源压缩 + 项目密钥 v2 签名）与 debug APK 23,919,061 字节均可安装，详见 [v0.1.1 发布说明](docs/release-notes-v0.1.1.md)。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.1.1 变更**：补齐跨进程下载续传（`DownloadRepository.loadSpec` 从 `download_tasks` 读回入队时落库的 url / 脱敏 headers / 块数 / 并发，`DownloadEngine.resume` 在内存缓存未命中时回落；进程重启后点「继续」即可按 `.part` 续传），新增 2 个单测。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / BM25 检索 RAG 对话 → 阅读导出）已装配；下载页动作已接入分块下载引擎，连接测试、B 站 Cookie、WorkBuddy 账号登录也已接通。**仍有的缺口**：SenseVoice 本地推理未打包运行时与模型（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供）、下载页不能新建任务、全套链路未在真机验证（首页磁铁动画经用户澄清「磁铁就是磁贴」不再实施），详见 [已知缺口](#12-已知缺口当前构建截至-39e75c9)。文档与工具收尾提交：`8a0ce93`（修复大文件上传）、`b94ebad`（v0.1.0 文档收尾）。请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -57,7 +57,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 | 系统分享入口（`:app`） | 接收 `SEND text/plain`，带入链接 | ✅ |
 | `feature:parse` | 链接校验、解析后的视频详情、分 P 选择、解析模式提示 | ✅ |
 | `data:parser` | BV/AV/b23 链接解析、多 P 识别、WBI 签名、view/playurl 请求、字幕轨道获取 | ✅ 解析逻辑与单测；Cookie 由「设置 → B 站 Cookie」提供（`SecretBackedCookieProvider`，Keystore 加密落盘）；⚠️ 未配置 Cookie 时为匿名请求，字幕常需登录而回退 ASR |
-| `data:download` | 单视频分块并发 Range 下载、Range 探测、断点续传（`.part` 文件 + 进度库）、暂停/继续/取消、直链过期 401/403 刷新回调 | ✅ 引擎已装配（`AppGraph.downloadEngine`），转写音频下载走其分块并发 + 仅 Wi-Fi 校验；下载页用户动作经 `EngineBackedDownloadRepository` 路由到引擎；⚠️ 跨进程续传缺直链（库里不存 url），重启后任务被重置为暂停，点「继续」会如实提示重新添加 |
+| `data:download` | 单视频分块并发 Range 下载、Range 探测、断点续传（`.part` 文件 + 进度库）、暂停/继续/取消、直链过期 401/403 刷新回调 | ✅ 引擎已装配（`AppGraph.downloadEngine`），转写音频下载走其分块并发 + 仅 Wi-Fi 校验；下载页用户动作经 `EngineBackedDownloadRepository` 路由到引擎；**支持跨进程续传**：进程重启后任务重置为暂停，点「继续」由 `DownloadRepository.loadSpec` 读回入队时持久化的 url / 脱敏 headers / 块数 / 并发，按 `.part` 断点续传（仅任务记录被删或损坏时如实提示重新添加） |
 | `feature:download` | 下载任务列表：状态胶囊、阶段指示、进度/速度/ETA、模式与分块信息、失败重试/删除、恢复未完成任务 | ✅ 页面现在经引擎执行暂停/继续/重试/取消/删除（引擎 abort 协程并清理 `.part`）；⚠️ 页面不提供「新建下载任务」入口，任务由转写流程创建 |
 | `data:media` | 自研 fMP4 demux（box 解析、moov/mdat、64 位 largesize、AAC 帧提取）→ MediaCodec AAC 解码 → 加窗 sinc 抗混叠重采样（Hann 窗）→ 16k mono PCM16 WAV → 能量端点切段 | ✅ 已接入转写管线；真实样本 demux/解码待真机 |
 | `data:asr` | ASR 配置、provider 工厂、时间戳合并、DeepSeek 云端 ASR（`/v1/tools/asr`，multipart `file`，≤120s、≤8MiB、180s 超时）、SenseVoice 反射桥接与本地 provider | ✅ DeepSeek；⚠️ 本地 SenseVoice 失败时按 `autoFallbackToAsr` 自动回退 DeepSeek 云端（`TranscribeCoordinator`）；🟡/🔴 SenseVoice 运行时与模型：**未打包 sherpa-onnx 与模型、无模型下载入口**，本地引擎会返回「本地语音识别组件未集成」 |
@@ -235,11 +235,11 @@ graph TD
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
 - release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
-- 最近一次成功的 assemble 产物：commit `6e477d7`（run `50428368689`，耗时 5m42s）：
-  - debug APK `bilimind-debug-6e477d7.apk`，**23,902,677 字节**（SHA-256 `f665e919…`），debug 签名、未混淆；
-  - release APK `bilimind-release-0.1.0.apk`，**2,388,747 字节**（SHA-256 `fd05e91f…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
-  本地存档在 `/sdcard/DSH/BiliMind/release/`，同时挂在 [GitHub Release `v0.1.0`](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0) 上；版本说明见 [docs/release-notes-v0.1.0.md](docs/release-notes-v0.1.0.md)。
-- `unit-tests` 最近一次运行（同 commit）为 **success**：46 个测试套件、**708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
+- 最近一次成功的 assemble 产物：commit `39e75c9`（run `50430926790`，耗时 4m38s）：
+  - debug APK `bilimind-debug-39e75c9.apk`，**23,919,061 字节**（SHA-256 `a79c68da…`），debug 签名、未混淆；
+  - release APK `bilimind-release-0.1.1.apk`，**2,388,747 字节**（SHA-256 `36407a36…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
+  本地存档在 `/sdcard/DSH/BiliMind/release/`，同时挂在 [GitHub Release `v0.1.1`](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.1) 上；版本说明见 [docs/release-notes-v0.1.1.md](docs/release-notes-v0.1.1.md)（上一版见 [v0.1.0 发布说明](docs/release-notes-v0.1.0.md)）。
+- `unit-tests` 最近一次运行（同 commit）为 **success**：46 个测试套件、**710 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md) 1.2。
 
 ### 4.3 安装说明
 
@@ -247,12 +247,12 @@ graph TD
 # debug（包名 com.bilimind.app.debug，可与 release 并存）
 adb install -r bilimind-debug.apk
 # release（包名 com.bilimind.app，R8 混淆 + 资源压缩 + 项目密钥签名）
-adb install -r bilimind-release-0.1.0.apk
+adb install -r bilimind-release-0.1.1.apk
 ```
 
-- **release APK**：包名 `com.bilimind.app`，versionName `0.1.0`，由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。升级覆盖安装须使用同一密钥签名的 APK；卸载重装会丢失本地数据。
+- **release APK**：包名 `com.bilimind.app`，versionName `0.1.1`（versionCode 2），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.0 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
 - **debug APK**：包名 `com.bilimind.app.debug`（追加 `.debug` 后缀），debug 签名、未混淆、未压缩资源，仅用于测试与演示，**不可用于正式发布**。
-- **GitHub Release**：<https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0> 附 release 与 debug APK，可直接下载安装；SHA-256、签名指纹与验证状态见版本说明。
+- **GitHub Release**：<https://github.com/Hrism37/BiliMind/releases/tag/v0.1.1> 附 release 与 debug APK，可直接下载安装；历史版本 [v0.1.0](https://github.com/Hrism37/BiliMind/releases/tag/v0.1.0)。SHA-256、签名指纹与验证状态见 [v0.1.1 发布说明](docs/release-notes-v0.1.1.md)。
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；**不申请存储权限**（应用私有目录 + 系统分享导出）。
 
 ---
@@ -351,8 +351,8 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
 
 - CI 两个 job：`assemble`（debug + release APK，artifacts `bilimind-debug-apk` / `bilimind-release-apk`）与 `unit-tests`（JVM 单测 `testDebugUnitTest`，artifact `unit-test-reports`），见 `.github/workflows/build.yml`。
 - 单元测试是**纯 JVM**：只依赖 JUnit 4，不使用 Robolectric / 模拟器 / 真机；覆盖 13 个模块（`app`、`core:database`、`data:asr`、`data:download`、`data:llm`、`data:media`、`data:parser`、`data:rag`、`feature:chat`、`feature:download`、`feature:library`、`feature:parse`、`feature:transcript`）。
-- 用例数（CI run `50428368689`，commit `6e477d7` 的 `unit-test-reports` 汇总；用例与 `430b2ad` 相同）：**46 个测试套件，708 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
-- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `6e477d7`，run `50428368689`；代码树与 `430b2ad` 一致，差异为 release 构建配置、LICENSE 与文档）。之后仅文档/工具提交（`f32cd65`、`998001f`、`8a0ce93`）不触发 CI。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
+- 用例数（CI run `50430926790`，commit `39e75c9` 的 `unit-test-reports` 汇总）：**46 个测试套件，710 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- **CI 结果**：`assemble` 与 `unit-tests` 最近一次均 **success**（commit `39e75c9`，run `50430926790`；assemble 4m38s、unit-tests 2m33s）。v0.1.1 相对 v0.1.0 的代码差异为跨进程续传修复（`loadSpec` + 版本号）与 2 个新单测。之后仅文档/工具提交（`b94ebad` 等）不触发 CI。注意：这只代表「能编译 + 纯 JVM 逻辑通过」，不代表真机功能已验证。
 - 未在 CI 验证、需真机手工验证的项目（完整步骤见 [测试报告](docs/07-测试报告.md) 第 2 节）：
   - B 站线上接口、WBI、字幕登录与风控（`-352`/412 等）；
   - 真实 `.m4s` 样本的 fMP4 demux、MediaCodec 解码、重采样与长音频切段；
@@ -360,7 +360,7 @@ WorkBuddy 的 token 不通过通用 API Key 字段管理（见 5.3）；其模�
   - DeepSeek ASR 与 LLM 的真实网络、超时、限流、长文本 Map-Reduce；
   - Keystore 真机行为（锁屏/改锁/备份迁移）、日志脱敏抽查；
   - WorkBuddy OAuth、token 刷新、风控与账号限制（已提供「设置 → WorkBuddy 账号」入口，需真实账号验证）；
-  - 分块下载与断点续传（已装配：转写音频走引擎、下载页动作经引擎）、进程回收恢复、弱网/直链过期；
+  - 分块下载与断点续传（已装配：转写音频走引擎、下载页动作经引擎）、**进程重启后点「继续」的跨进程续传**、弱网/直链过期；
   - 首页/磁贴/分享/通知/前台与后台限制、平板双栏与旋转、深浅色/AMOLED；
   - 导出文件在系统文件管理/第三方 App 中的可读性、阅读位置恢复。
 
@@ -383,7 +383,8 @@ BiliMind/
 │   ├── 06-许可证清单.md         依赖许可证、模型权重许可、自研算法来源、合规提示
 │   ├── 07-测试报告.md           已完成验证、待真机验证清单、覆盖矩阵
 │   ├── 08-子代理对话记录.md      领队与 26 个子代理的协作对话整理（按子代理分节，虚线分隔）
-│   └── release-notes-v0.1.0.md  v0.1.0 发布说明（下载、校验、已知限制）
+│   ├── release-notes-v0.1.1.md  v0.1.1 发布说明（跨进程续传修复；下载、校验、已知限制）
+│   └── release-notes-v0.1.0.md  v0.1.0 发布说明（历史版本，含 release 签名与 LICENSE 首版记录）
 └── android/                     Android 工程（21 个 Gradle 模块）
     ├── settings.gradle.kts
     ├── build.gradle.kts
@@ -418,16 +419,16 @@ BiliMind/
 
 ---
 
-## 12. 已知缺口（当前构建，截至 `6e477d7`）
+## 12. 已知缺口（当前构建，截至 `39e75c9`）
 
-> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50428368689`，commit `6e477d7`，708 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
+> 本版已接入：BM25 对话检索、连接测试 6 项真实探测、B 站 Cookie 设置入口、WorkBuddy 账号 OAuth 登录、转写引擎分块下载 / 仅 Wi-Fi 校验 / 本地失败自动回退云端、下载页动作接入 `DownloadEngine`、冷启动恢复残留下载任务、**跨进程下载续传**（v0.1.1：`DownloadRepository.loadSpec` 读回入队时落库的 url / 脱敏 headers / 块数 / 并发，`DownloadEngine.resume` 回落续传）。CI 最近一次 `assemble` 与 `unit-tests` 均通过（run `50430926790`，commit `39e75c9`，710 个 JVM 单测，0 失败）。以下为**仍未打通或仅限文档能力**的部分。
 
 ### 12.1 仍未打通 / 有明确限制的能力
 
 | 缺口 | 影响 | 相关位置 |
 |---|---|---|
 | SenseVoice 无 sherpa-onnx 运行时 / 模型 / 下载入口 | 设置默认「本地 SenseVoice」时实际转写会失败（`autoFallbackToAsr` 默认开启，会自动回退 DeepSeek 云端）；无模型下载/导入 UI（本地模型下载/管理入口已按用户 2026-12-19 决定回退，当前不提供） | `data:asr`、`AppGraph.asrBridge`、`AppGraph.senseVoiceModelDir` |
-| 下载页不能新建任务；跨进程续传缺直链 | 下载任务由转写流程创建；进程重启后任务被重置为暂停，点「继续」会如实提示重新添加（`DownloadRepository` 不保存 url/headers/spec） | `feature/download`、`data/download/DownloadEngine.kt`（`specCache`） |
+| 下载页不能新建任务 | 下载任务由转写流程创建，下载页只管理已有任务（暂停/继续/重试/取消/删除）；跨进程续传已支持（`DownloadRepository.loadSpec` 从 `download_tasks` 读回入队时落库的 url / 脱敏 headers / 块数 / 并发），仅任务记录不存在时才需重新添加 | `feature/download`、`data/download/DownloadEngine.kt`、`core/common/.../Repositories.kt` |
 | 首页磁铁动画（已澄清为磁贴，不实施） | 首页为链接输入+粘贴+模式+最近列表；Quick Settings 磁贴已实现；用户已确认「磁铁就是磁贴」，设计稿中的磁铁动画不再实施 | `feature/home` |
 | 本地 ASR 模型分发义务 | 权重许可已核实（2026-12-19）：官方权重按 FunASR 模型开源协议 v1.1，分发时须署名来源与作者、保留模型名称；转换版条款另核。当前构建不打包/不分发权重 | `docs/licenses/`、`docs/06-许可证清单.md` |
 | 全链路未在真机验证 | Android 系统 API、真实网络/风控、真实媒体样本、真实模型只能「编译 + JVM 单测通过」，不等于功能已验证 | `docs/07-测试报告.md` §2 |
