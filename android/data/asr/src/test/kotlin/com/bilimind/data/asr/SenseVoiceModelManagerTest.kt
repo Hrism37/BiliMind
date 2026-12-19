@@ -430,14 +430,14 @@ class SenseVoiceModelManagerTest {
 
         // 下载进行中 refresh() 不能把状态冲回 NotInstalled。
         File(dir, "a.bin").delete()
-        File(dir, "b.bin").writeBytes(bytes(4)) // 另造一个未完成场景
         val gate = CompletableDeferred<Unit>()
         val slow = manager(
             FakeFetcher { _, _ ->
                 gate.await()
                 response(200, bytes(4))
             },
-            manifest(file("b.bin", 4)),
+            // 用磁盘上不存在的文件名，避免 slow 初始即为 Installed 而让 download() 成为空操作。
+            manifest(file("c.bin", 4)),
             this,
         )
         slow.download()
