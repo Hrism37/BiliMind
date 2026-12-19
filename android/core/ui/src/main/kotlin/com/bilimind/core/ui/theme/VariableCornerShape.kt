@@ -1,11 +1,11 @@
 package com.bilimind.core.ui.theme
 
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -14,35 +14,54 @@ import androidx.compose.ui.unit.dp
  * 变曲率圆角（variable-curvature corner）。
  *
  * 与普通四分之一圆弧（RoundedCornerShape）和均匀连续曲率（squircle）不同：
- * 每一段圆角是一条三次贝塞尔，曲率从直线段的 0 平滑过渡到圆角中部的大曲率，
+ * 每一段圆角是一条三次贝塞尔，曲率从直线段的 0 过渡到圆角中部的大曲率，
  * 再由 [smoothness] 控制「饱满度」。默认 0.72（标准圆为 0.5523，
  * 越大越接近超椭圆的饱满转角），用来替代散落各处的 RoundedCornerShape。
  *
- * 说明：Compose 的 Shape 只能输出路径轮廓；对 Card/Button/Box 的 clip 与 background
- * 都生效。它不做真正的 G2 连续导数数学建模，但视觉上呈现的是「变曲率」而非单一半径圆弧。
+ * 继承 [CornerBasedShape] 以兼容 Material3 1.4 `Shapes` 的 `CornerBasedShape` 参数；
+ * 不直接重写 `createOutline(size, layoutDirection, density)`，由基类把 Dp 圆角换算成 px。
  */
 class VariableCornerShape(
-    radius: Dp = 0.dp,
-    private val topStart: Dp = radius,
-    private val topEnd: Dp = radius,
-    private val bottomEnd: Dp = radius,
-    private val bottomStart: Dp = radius,
+    topStartSize: CornerSize,
+    topEndSize: CornerSize,
+    bottomEndSize: CornerSize,
+    bottomStartSize: CornerSize,
     private val smoothness: Float = 0.72f,
-) : Shape {
+) : CornerBasedShape(topStartSize, topEndSize, bottomEndSize, bottomStartSize) {
+
+    /** 常用构造：四角同一半径（dp），也可分别指定。 */
+    constructor(
+        radius: Dp = 0.dp,
+        topStart: Dp = radius,
+        topEnd: Dp = radius,
+        bottomEnd: Dp = radius,
+        bottomStart: Dp = radius,
+        smoothness: Float = 0.72f,
+    ) : this(
+        topStartSize = CornerSize(topStart),
+        topEndSize = CornerSize(topEnd),
+        bottomEndSize = CornerSize(bottomEnd),
+        bottomStartSize = CornerSize(bottomStart),
+        smoothness = smoothness,
+    )
+
     override fun createOutline(
         size: Size,
+        topStart: Float,
+        topEnd: Float,
+        bottomEnd: Float,
+        bottomStart: Float,
         layoutDirection: LayoutDirection,
-        density: Density,
     ): Outline {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return Outline.Rectangle(Rect(0f, 0f, w, h))
         val k = smoothness.coerceIn(0.5f, 0.95f)
         val maxRadius = minOf(w, h) / 2f
-        val ts = with(density) { topStart.toPx() }.coerceIn(0f, maxRadius)
-        val te = with(density) { topEnd.toPx() }.coerceIn(0f, maxRadius)
-        val be = with(density) { bottomEnd.toPx() }.coerceIn(0f, maxRadius)
-        val bs = with(density) { bottomStart.toPx() }.coerceIn(0f, maxRadius)
+        val ts = topStart.coerceIn(0f, maxRadius)
+        val te = topEnd.coerceIn(0f, maxRadius)
+        val be = bottomEnd.coerceIn(0f, maxRadius)
+        val bs = bottomStart.coerceIn(0f, maxRadius)
 
         val path = Path().apply {
             moveTo(ts, 0f)
@@ -82,6 +101,19 @@ class VariableCornerShape(
         }
         return Outline.Generic(path)
     }
+
+    override fun copy(
+        topStart: CornerSize,
+        topEnd: CornerSize,
+        bottomEnd: CornerSize,
+        bottomStart: CornerSize,
+    ): CornerBasedShape = VariableCornerShape(
+        topStartSize = topStart,
+        topEndSize = topEnd,
+        bottomEndSize = bottomEnd,
+        bottomStartSize = bottomStart,
+        smoothness = smoothness,
+    )
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

@@ -229,6 +229,8 @@ data class DirectMediaLink(
             DirectMediaKind.AUDIO -> "直链音频"
             DirectMediaKind.UNKNOWN -> "直链媒体"
         }
+        // 未知类型不再标扩展名，只留「直链媒体」，避免把 .bin 之类的非媒体后缀当格式展示。
+        if (kind == DirectMediaKind.UNKNOWN) return base
         val suffix = extension?.let { " · " + it.uppercase() } ?: ""
         return base + suffix
     }

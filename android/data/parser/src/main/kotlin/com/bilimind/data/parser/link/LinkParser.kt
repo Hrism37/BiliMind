@@ -122,7 +122,8 @@ object LinkParser {
         val withoutScheme = url.substringAfter("://", "")
         if (withoutScheme.isEmpty()) return null
         val authority = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
-        val host = authority.substringBefore('@').substringBefore(':').lowercase()
+        // 跳过 userinfo（user:pass@host），再取端口前的 host。
+        val host = authority.substringAfterLast('@').substringBefore(':').lowercase()
         return host.ifEmpty { null }
     }
 

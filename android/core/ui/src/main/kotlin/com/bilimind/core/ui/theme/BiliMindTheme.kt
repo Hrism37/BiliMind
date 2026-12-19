@@ -111,12 +111,12 @@ private val AmoledDarkScheme = DarkScheme.copy(
 )
 
 /** 变曲率圆角体系映射到 Material3 Shapes，替代普通圆弧圆角。 */
-private val BiliMindShapes = Shapes(
-    extraSmall = VariableCornerShape(10.dp),
-    small = VariableCornerShape(14.dp),
-    medium = VariableCornerShape(18.dp),
-    large = VariableCornerShape(24.dp),
-    extraLarge = VariableCornerShape(30.dp),
+private val BiliMindShapes: Shapes = BiliMindShapesFactory.create(
+    VariableCornerShape(10.dp),
+    VariableCornerShape(14.dp),
+    VariableCornerShape(18.dp),
+    VariableCornerShape(24.dp),
+    VariableCornerShape(30.dp),
 )
 
 /**
