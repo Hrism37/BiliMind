@@ -103,7 +103,11 @@ object TranscriptDocumentExporter {
     }
 
     private fun singleLine(raw: String): String =
-        raw.replace(WHITESPACE_RUN, " ").trim()
+        raw.replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .replace("\n", "")
+            .replace(WHITESPACE_RUN, " ")
+            .trim()
 
     private fun normalizeBody(raw: String): String =
         raw.replace("\r\n", "\n").replace('\r', '\n')
