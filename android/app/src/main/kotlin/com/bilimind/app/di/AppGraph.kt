@@ -26,6 +26,7 @@ import com.bilimind.core.common.repo.AsrProvider
 import com.bilimind.core.common.repo.SecretKeys
 import com.bilimind.core.common.repo.VideoChatEngine
 import com.bilimind.core.common.repo.VideoSummarizer
+import com.bilimind.core.common.result.AppResult
 import com.bilimind.core.common.result.getOrNull
 import com.bilimind.core.database.BiliMindDatabase
 import com.bilimind.core.database.DatabaseModule
@@ -59,7 +60,11 @@ import com.bilimind.data.parser.BiliParserImpl
 import com.bilimind.app.pipeline.TranscribeCoordinator
 import com.bilimind.app.pipeline.TranscribePipeline
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * 组合根：整个应用唯一的依赖装配点。
@@ -77,6 +82,13 @@ class AppGraph(context: Context) {
     private val appContext: Context = context.applicationContext
 
     val dispatchers: AppDispatchers = DefaultAppDispatchers
+
+    /**
+     * 进程级后台作用域：只服务应用启动期的恢复类任务（目前是 [restorePendingDownloadsOnStartup]）。
+     *
+     * 用 `SupervisorJob`：启动恢复失败不能连坐其它协程；与 [downloadEngine] 的引擎作用域同寿。
+     */
+    private val startupScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
     /**
      * 密钥存储。所有 token / API Key 的唯一落盘点。
@@ -153,6 +165,41 @@ class AppGraph(context: Context) {
      */
     val downloadEngine: DownloadEngine by lazy {
         DownloadEngine(tasks = downloadRepository, dispatchers = dispatchers)
+    }
+
+    /**
+     * 下载页 UI 用的仓库门面：暂停/继续/取消/恢复走 [downloadEngine]，观察与入队走仓库。
+     *
+     * 不直接把 [downloadRepository] 交给页面：那只改数据库状态，正在跑的引擎协程收不到
+     * 暂停/取消信号，也不会清理 `.part` 临时文件。详见 [EngineBackedDownloadRepository]。
+     */
+    val downloadUiRepository: DownloadRepository by lazy {
+        EngineBackedDownloadRepository(delegate = downloadRepository, engine = downloadEngine)
+    }
+
+    /**
+     * 应用启动时调用一次：把上次进程残留的 `DOWNLOADING` / `MERGING` 任务重置为 `PAUSED`。
+     *
+     * 为什么不让下载页进入时自己调：页面每次进入都重置会把用户刚点的「继续」又打回暂停。
+     * 用进程级作用域（与引擎同生命周期），不阻塞 `Application.onCreate`。
+     */
+    fun restorePendingDownloadsOnStartup() {
+        startupScope.launch {
+            try {
+                when (val result = downloadEngine.restorePending()) {
+                    is AppResult.Success ->
+                        if (result.data > 0) {
+                            AppLogger.i(TAG, "启动恢复：${result.data} 个未完成任务已重置为暂停")
+                        }
+                    is AppResult.Failure ->
+                        AppLogger.w(TAG, "启动恢复失败：" + result.error.logLine())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                AppLogger.e(TAG, "启动恢复抛异常：" + e::class.java.simpleName, e)
+            }
+        }
     }
 
     val summaryRepository: SummaryRepository by lazy {

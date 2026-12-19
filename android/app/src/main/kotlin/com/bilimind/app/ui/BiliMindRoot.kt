@@ -289,7 +289,7 @@ fun BiliMindRoot(
             // ---------------------------------------------------------------- 一级：下载
             composable(Routes.DOWNLOADS) {
                 val vm: DownloadViewModel = viewModel(
-                    factory = DownloadViewModelFactory(graph.downloadRepository),
+                    factory = DownloadViewModelFactory(graph.downloadUiRepository),
                 )
                 DownloadRoute(
                     viewModel = vm,
