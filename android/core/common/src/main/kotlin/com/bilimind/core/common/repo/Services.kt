@@ -47,6 +47,8 @@ enum class SummaryStage { ESTIMATING_TOKENS, CHUNK_SUMMARIZING, REDUCING, FINALI
 sealed interface SummaryEvent {
     data class Stage(val stage: SummaryStage, val fraction: Float) : SummaryEvent
     data class Delta(val text: String) : SummaryEvent
+    /** 模型思考过程，仅用于进度/思考展示，不进入总结文档。 */
+    data class Reasoning(val text: String) : SummaryEvent
     data class Done(val doc: SummaryDoc) : SummaryEvent
     data class Failed(val error: AppError) : SummaryEvent
 }
@@ -64,6 +66,8 @@ interface VideoSummarizer {
 sealed interface ChatEvent {
     data class Citations(val segments: List<RetrievedSegment>) : ChatEvent
     data class Delta(val text: String) : ChatEvent
+    /** 模型思考过程，仅用于思考展示，不进入最终回答/持久化消息。 */
+    data class Reasoning(val text: String) : ChatEvent
     data class Done(val fullText: String, val promptTokens: Int?, val completionTokens: Int?) : ChatEvent
     data class Failed(val error: AppError) : ChatEvent
 }

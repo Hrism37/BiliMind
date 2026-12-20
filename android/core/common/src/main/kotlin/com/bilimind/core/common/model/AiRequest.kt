@@ -20,6 +20,11 @@ data class AiChatResponse(
 
 sealed interface AiStreamEvent {
     data class Delta(val text: String) : AiStreamEvent
+    /**
+     * 模型思考过程（如 DeepSeek 的 `reasoning_content`）。与正文 [Delta] 严格分开，
+     * 绝不拼进最终回答；调用方可以展示/折叠，也可以安全忽略。
+     */
+    data class Reasoning(val text: String) : AiStreamEvent
     data class Done(val usagePrompt: Int?, val usageCompletion: Int?) : AiStreamEvent
     data class Error(val error: AppError) : AiStreamEvent
 }

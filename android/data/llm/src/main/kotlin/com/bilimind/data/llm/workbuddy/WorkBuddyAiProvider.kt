@@ -77,10 +77,9 @@ class WorkBuddyAiProvider(
                     is WbStreamChunk.Content ->
                         if (chunk.text.isNotEmpty()) emit(AiStreamEvent.Delta(chunk.text))
 
-                    // 思维链当前不展示：AiStreamEvent 没有 reasoning 字段。
-                    // 之所以保留 else 分支而不是干脆丢掉解析结果，是因为将来要展示时
-                    // 只需要在这里加一路事件，不用回头动解析器（解析器已经把它分出来了）。
-                    is WbStreamChunk.Reasoning -> Unit
+                    // 思维链独立成 Reasoning 事件，由 UI 决定是否展示；绝不混进 Delta。
+                    is WbStreamChunk.Reasoning ->
+                        if (chunk.text.isNotEmpty()) emit(AiStreamEvent.Reasoning(chunk.text))
 
                     is WbStreamChunk.Usage -> {
                         usagePrompt = chunk.prompt
@@ -124,11 +123,13 @@ class WorkBuddyAiProvider(
         var promptTokens: Int? = null
         var completionTokens: Int? = null
         var failure: AppError? = null
+        var sawReasoning = false
 
         // 上游不支持 stream=false，所以这里必须走流式再聚合（原因见类注释）。
         streamChat(config, request.copy(stream = true)).collect { event ->
             when (event) {
                 is AiStreamEvent.Delta -> text.append(event.text)
+                is AiStreamEvent.Reasoning -> sawReasoning = true
                 is AiStreamEvent.Done -> {
                     promptTokens = event.usagePrompt
                     completionTokens = event.usageCompletion
@@ -146,8 +147,12 @@ class WorkBuddyAiProvider(
             return AppResult.Failure(
                 AppError(
                     code = ErrorCode.UNKNOWN,
-                    message = "模型没有返回任何内容，请重试",
-                    detail = "empty_stream",
+                    message = if (sawReasoning) {
+                        "模型只返回了思考过程，没有最终回答，请重试或关闭深度思考"
+                    } else {
+                        "模型没有返回任何内容，请重试"
+                    },
+                    detail = if (sawReasoning) "reasoning_only" else "empty_stream",
                     retryable = true,
                 ),
             )

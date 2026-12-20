@@ -247,8 +247,50 @@ class OpenAiCompatWireTest {
     }
 
     @Test
-    fun `只带 reasoning_content 的深度思考块被忽略`() {
-        assertNull(parseSseData("""{"choices":[{"delta":{"reasoning_content":"想一想"},"index":0}]}"""))
+    fun `只带 reasoning_content 的深度思考块提取到 reasoning 且不进正文`() {
+        val event = parseSseData("""{"choices":[{"delta":{"reasoning_content":"想一想"},"index":0}]}""")
+        assertNotNull(event)
+        assertEquals("想一想", event!!.reasoning)
+        assertNull(event.delta)
+    }
+
+    @Test
+    fun `reasoning 与 content 同一块时分别取出`() {
+        val event = parseSseData("""{"choices":[{"delta":{"reasoning_content":"先想","content":"答案"}}]}""")
+        assertNotNull(event)
+        assertEquals("先想", event!!.reasoning)
+        assertEquals("答案", event.delta)
+        assertNull(event.error)
+    }
+
+    @Test
+    fun `reasoning 别名与 message 形式都兼容`() {
+        val alias = parseSseData("""{"choices":[{"delta":{"reasoning":"别名思考"}}]}""")
+        assertNotNull(alias)
+        assertEquals("别名思考", alias!!.reasoning)
+        assertNull(alias.delta)
+
+        val message = parseSseData("""{"choices":[{"message":{"reasoning_content":"非流式思考"}}]}""")
+        assertNotNull(message)
+        assertEquals("非流式思考", message!!.reasoning)
+        assertNull(message.delta)
+    }
+
+    @Test
+    fun `思考与正文分开流式拼接，正文不掺思考`() {
+        val events = listOf(
+            """{"choices":[{"delta":{"reasoning_content":"先"}}]}""",
+            """{"choices":[{"delta":{"reasoning_content":"想"}}]}""",
+            """{"choices":[{"delta":{"content":"答"}}]}""",
+            """{"choices":[{"delta":{"content":"案"}}]}""",
+        ).mapNotNull { parseSseData(it) }
+        assertEquals("先想", events.mapNotNull { it.reasoning }.joinToString(""))
+        assertEquals("答案", events.mapNotNull { it.delta }.joinToString(""))
+    }
+
+    @Test
+    fun `空 reasoning 字段不产出事件`() {
+        assertNull(parseSseData("""{"choices":[{"delta":{"reasoning_content":"","content":""}}]}"""))
     }
 
     @Test
@@ -338,6 +380,15 @@ class OpenAiCompatWireTest {
         assertTrue(result is AppResult.Failure)
         val error = (result as AppResult.Failure).error
         assertTrue(error.message.contains("Incorrect API key provided"))
+    }
+
+    @Test
+    fun `非流式只有思考没有正文时返回明确错误`() {
+        val result = parseNonStreamResponse("""{"choices":[{"message":{"reasoning_content":"只想"}}]}""")
+        assertTrue(result is AppResult.Failure)
+        val error = (result as AppResult.Failure).error
+        assertEquals("reasoning_only", error.detail)
+        assertEquals("模型只返回了思考过程，没有最终回答，请重试或关闭深度思考", error.message)
     }
 
     @Test

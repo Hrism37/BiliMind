@@ -22,10 +22,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -290,7 +290,8 @@ fun ReadingColumn(
 /**
  * 阅读/资料库共用搜索框。
  *
- * 为什么：搜索条要克制（细边框、圆角 Radius.md），清空按钮只在有内容且提供了 onClear 时出现，
+ * 为什么：搜索条采用 Apple 搜索栏式的填充底（surfaceMuted，无描边、变曲率圆角 Radius.md），
+ * 清空按钮只在有内容且提供了 onClear 时出现，
  * 避免空框时出现无意义的「×」。图标只用 material-icons 里确定存在的 Outlined.Search / Close。
  */
 @Composable
@@ -317,12 +318,12 @@ fun SearchField(
     } else {
         null
     }
-    OutlinedTextField(
+    TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = extra.textPrimary),
         placeholder = {
             Text(
                 text = placeholder,
@@ -342,20 +343,22 @@ fun SearchField(
         },
         trailingIcon = trailing,
         shape = VariableCornerShape(Radius.md),
-        colors = OutlinedTextFieldDefaults.colors(
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = extra.surfaceMuted,
+            unfocusedContainerColor = extra.surfaceMuted,
+            disabledContainerColor = extra.surfaceMuted,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
             focusedTextColor = extra.textPrimary,
             unfocusedTextColor = extra.textPrimary,
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = extra.hairline,
             cursorColor = MaterialTheme.colorScheme.primary,
         ),
     )
 }
 
 /**
- * 轻量顶栏：返回 + 单行标题（+ 可选副标题）+ 右侧操作。
+ * 轻量顶栏：Apple 导航栏式的居中标题 + 左侧返回 + 右侧操作（可选副标题）。
  *
  * 为什么：阅读页/总结页/对话页需要一致的顶栏高度（约 56dp）与发丝底边，
  * 避免用大色块或阴影与内容抢注意力；标题单行省略保证长视频标题不把顶栏撑高。
@@ -384,34 +387,44 @@ fun TopBar(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = adaptive.topBarHeight)
-                .padding(start = if (onBack != null) Space.xs else Space.lg, end = Space.xs),
-            verticalAlignment = Alignment.CenterVertically,
+                .heightIn(min = adaptive.topBarHeight),
         ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack, modifier = Modifier.size(adaptive.touchTarget)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        tint = extra.textPrimary,
-                        modifier = Modifier.size(adaptive.icon),
-                    )
+            Row(
+                modifier = Modifier.matchParentSize().padding(horizontal = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(adaptive.touchTarget)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "返回",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(adaptive.icon),
+                        )
+                    }
                 }
+                Box(modifier = Modifier.weight(1f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
             }
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = Space.xs),
+                    .align(Alignment.Center)
+                    .padding(horizontal = adaptive.touchTarget + Space.md),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     text = title,
                     modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = extra.textPrimary,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -420,15 +433,12 @@ fun TopBar(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = extra.textSecondary,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
         }
         if (showDivider) {
             HairlineDivider()

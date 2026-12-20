@@ -36,12 +36,14 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -177,6 +179,7 @@ fun TranscriptScreen(
     val extra = LocalBiliMindExtra.current
     val listState = rememberLazyListState()
     var menuExpanded by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var pendingExport by remember { mutableStateOf<PendingTranscriptExport?>(null) }
 
@@ -212,6 +215,63 @@ fun TranscriptScreen(
         }
     }
 
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            title = {
+                Text(
+                    text = "导出转写稿",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
+                )
+            },
+            text = {
+                Text(
+                    text = "选择导出格式，保存到你想放的位置。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.textSecondary,
+                )
+            },
+            confirmButton = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            showExportDialog = false
+                            requestExport(TranscriptExportFormat.TXT)
+                        },
+                    ) {
+                        Text(
+                            text = "导出 TXT 文本",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            showExportDialog = false
+                            requestExport(TranscriptExportFormat.DOCX)
+                        },
+                    ) {
+                        Text(
+                            text = "导出 DOCX 文档",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportDialog = false }) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extra.textSecondary,
+                    )
+                }
+            },
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -222,6 +282,16 @@ fun TranscriptScreen(
             onBack = onBack,
             actions = {
                 val adaptive = LocalAdaptiveSizes.current
+                // 转写完成后把「导出」放在顶栏一级操作；未完成/加载中不显示导出入口。
+                if (state.transcript != null && state.hasContent && !state.loading && state.error == null && state.errorInfo == null) {
+                    TextButton(onClick = { showExportDialog = true }) {
+                        Text(
+                            text = "导出",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },

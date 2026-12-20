@@ -367,6 +367,7 @@ class VideoChatEngineImpl(
         val answer = StringBuilder()
         var promptTokens: Int? = null
         var completionTokens: Int? = null
+        var sawReasoning = false
         var streamError: AppError? = null
 
         try {
@@ -377,6 +378,14 @@ class VideoChatEngineImpl(
                             answer.append(event.text)
                             // 原样转发增量：不在引擎里缓冲或改写，否则 UI 的流式观感会被破坏。
                             emit(ChatEvent.Delta(event.text))
+                        }
+                    }
+
+                    // 思考过程单独转发：UI 可在正文出现前展示「正在思考」，绝不混入回答正文。
+                    is AiStreamEvent.Reasoning -> {
+                        if (event.text.isNotEmpty()) {
+                            sawReasoning = true
+                            emit(ChatEvent.Reasoning(event.text))
                         }
                     }
 
@@ -408,8 +417,12 @@ class VideoChatEngineImpl(
         if (fullText.isBlank()) {
             val empty = AppError(
                 code = ErrorCode.UNKNOWN,
-                message = "模型没有返回回答内容，请重试",
-                detail = "empty_answer",
+                message = if (sawReasoning) {
+                    "模型只返回了思考过程，没有最终回答，请重试或关闭深度思考"
+                } else {
+                    "模型没有返回回答内容，请重试"
+                },
+                detail = if (sawReasoning) "reasoning_only" else "empty_answer",
                 retryable = true,
             )
             AppLogger.w(TAG, "对话流结束但回答为空：bvid=$videoId")

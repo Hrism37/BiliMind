@@ -2,14 +2,11 @@ package com.bilimind.feature.models
 
 import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -35,15 +37,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
@@ -56,27 +62,27 @@ import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SectionLabel
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
-import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
+import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 
 /**
- * 服务商配置编辑页：新建与编辑共用一张表单。
+ * 服务商配置编辑页：新建与编辑共用一张 Apple 分组表单。
  *
  * 状态机与校验逻辑与旧实现保持一致，只换视觉：
  * - 顶栏用 [TopBar]，表单放在 [ReadingColumn]（宽屏限宽 680dp）；
- * - 分组标题用 [SectionLabel]，字段用统一的 [FormField]；
- * - 密钥状态用 [StatusPill] 表达（已保存 / 未保存 / 先保存配置）；
- * - 校验失败用 [ErrorCallout]（AppError 包装，不带重试——校验错误重试无意义）；
- * - 「保存配置」是唯一的实心主按钮，其余动作是文字按钮。
+ * - 每个分组是「缩进小标题 + 白底/深色卡片」；卡片内字段之间用发丝线分隔；
+ * - 类型选择改为 Apple 分段控件（保留 RadioButton 语义）；
+ * - 模型 ID 除了可手输，还提供「选择模型」展开 / 收起列表，点选即填入；
+ * - 校验失败与「保存配置」固定在底部操作栏，保存按钮始终可见；
+ * - API Key 删除 / 已存密钥删除使用红色文字（破坏性操作）。
  *
  * 三条不能动的安全约束：
  * 1. API Key 输入框**永远从空开始**，即使已有密钥；明文绝不上屏、不回填掩码。
  * 2. 新建阶段（`initial == null`）密钥栏禁用：仓库按配置 id 存密钥，还没有 id。
  * 3. 留空绝不触发保存密钥（否则仓库会把空串当作删除密钥）。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelEditScreen(
     initial: AiProviderConfig?,
@@ -106,6 +112,9 @@ fun ModelEditScreen(
     }
     var supportsStream by remember(initial) { mutableStateOf(initial?.supportsStream ?: true) }
     var supportsMultiTurn by remember(initial) { mutableStateOf(initial?.supportsMultiTurn ?: true) }
+    // 模型选择列表展开状态：纯界面态，不进业务层。
+    var modelsExpanded by rememberSaveable { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     // API Key 输入框：**永远从空开始**，即使已经有密钥。
     var apiKeyInput by remember(initial?.id) { mutableStateOf("") }
@@ -114,11 +123,36 @@ fun ModelEditScreen(
         if (keyInputEpoch > 0L) apiKeyInput = ""
     }
 
-    var validationError by remember { mutableStateOf<String?>(null) }
-
     val hasKey = initial?.hasKey == true
     // 新建时还没有 id，仓库层要靠 id 存密钥，所以密钥栏在新建阶段是禁用的。
     val canManageKey = initial != null
+
+    val save: () -> Unit = {
+        val problem = validate(
+            baseUrl = baseUrl,
+            modelId = modelId,
+            temperature = temperature,
+            maxOutputTokens = maxOutputTokens,
+            timeoutMs = timeoutMs,
+        )
+        validationError = problem
+        if (problem == null) {
+            onSaveConfig(
+                buildConfig(
+                    initial = initial,
+                    kind = kind,
+                    displayName = displayName,
+                    baseUrl = baseUrl,
+                    modelId = modelId,
+                    temperature = temperature,
+                    maxOutputTokens = maxOutputTokens,
+                    timeoutMs = timeoutMs,
+                    supportsStream = supportsStream,
+                    supportsMultiTurn = supportsMultiTurn,
+                ),
+            )
+        }
+    }
 
     Column(
         modifier = modifier
@@ -128,6 +162,7 @@ fun ModelEditScreen(
         TopBar(
             title = if (initial == null) "添加服务商" else "编辑服务商",
             onBack = onBack,
+            showDivider = false,
         )
 
         Column(
@@ -136,26 +171,26 @@ fun ModelEditScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-            ReadingColumn(modifier = Modifier.padding(bottom = Space.huge)) {
+            ReadingColumn(modifier = Modifier.padding(bottom = Space.xxl)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Space.xl),
                 ) {
-
                     // --- 类型 -------------------------------------------------
                     FormSection(title = "服务商类型") {
-                        // 手写三个可选项而不用 SegmentedButton / FilterChip：
-                        // 前者带 Experimental 注解，后者带图标与最小高度，在窄屏上都不如自绘可控。
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Space.sm),
-                            verticalArrangement = Arrangement.spacedBy(Space.sm),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(VariableCornerShape(Radius.sm))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(3.dp),
                         ) {
                             ProviderKind.entries.forEach { candidate ->
-                                KindOption(
+                                SegmentedOption(
                                     label = kindLabelOf(candidate),
                                     isSelected = kind == candidate,
                                     onClick = { kind = candidate },
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -169,6 +204,7 @@ fun ModelEditScreen(
                             onValueChange = { displayName = it },
                             placeholder = "例如 DeepSeek 官方",
                         )
+                        HairlineDivider()
                         FormField(
                             label = "接口地址（Base URL）",
                             value = baseUrl,
@@ -176,54 +212,70 @@ fun ModelEditScreen(
                             placeholder = "https://api.deepseek.com/v1",
                             keyboardType = KeyboardType.Uri,
                         )
+                        HairlineDivider()
                         FormField(
                             label = "模型 ID",
                             value = modelId,
                             onValueChange = { modelId = it },
                             placeholder = "例如 deepseek-chat",
                         )
+                        ModelPicker(
+                            kind = kind,
+                            currentModelId = modelId,
+                            initialModelId = initial?.modelId,
+                            expanded = modelsExpanded,
+                            onToggle = { modelsExpanded = !modelsExpanded },
+                            onSelect = { modelId = it },
+                        )
                     }
 
                     // --- API Key ----------------------------------------------
                     if (kind == ProviderKind.WORKBUDDY) {
-                        // WorkBuddy 的模型统一使用设置页里的账号授权 token，没有单独的 API Key；
-                        // 显示密钥输入框会诱导用户去填一个根本不会被读取的 Key。
+                        // WorkBuddy 的模型统一使用设置页里的账号授权 token，没有单独的 API Key。
                         FormSection(title = "账号授权") {
                             StatusPill(text = "使用 WorkBuddy 登录态", tone = PillTone.NEUTRAL)
                             Text(
-                                text = "WorkBuddy 模型无需填写 API Key；在设置页完成 WorkBuddy 登录后，" +
-                                    "同步的模型会自动使用账号授权。",
+                                text = "无需填写 API Key，在设置页完成 WorkBuddy 登录即可。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extra.textSecondary,
                             )
                         }
                     } else FormSection(title = "API Key") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatusPill(
-                                text = when {
-                                    !canManageKey -> "先保存配置"
-                                    hasKey -> "密钥已保存"
-                                    else -> "尚未保存密钥"
-                                },
-                                tone = when {
-                                    !canManageKey -> PillTone.NEUTRAL
-                                    hasKey -> PillTone.SUCCESS
-                                    else -> PillTone.WARNING
-                                },
-                            )
-                        }
+                        StatusPill(
+                            text = when {
+                                !canManageKey -> "先保存配置"
+                                hasKey -> "密钥已保存"
+                                else -> "尚未保存密钥"
+                            },
+                            tone = when {
+                                !canManageKey -> PillTone.NEUTRAL
+                                hasKey -> PillTone.SUCCESS
+                                else -> PillTone.WARNING
+                            },
+                        )
                         OutlinedTextField(
                             value = apiKeyInput,
                             onValueChange = { apiKeyInput = it },
-                            label = { Text(text = if (hasKey) "已保存，留空则不修改" else "填入 API Key") },
+                            placeholder = {
+                                Text(
+                                    text = if (hasKey) "已保存，留空则不修改" else "填入 API Key",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extra.textTertiary,
+                                )
+                            },
                             singleLine = true,
                             enabled = canManageKey,
+                            textStyle = MaterialTheme.typography.bodyLarge,
+                            shape = VariableCornerShape(Radius.sm),
                             // 明文绝不上屏。连掩码也不回填——掩码同样泄漏密钥前缀/后缀。
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             TextButton(
                                 onClick = {
                                     val id = initial?.id
@@ -246,6 +298,7 @@ fun ModelEditScreen(
                                     },
                                 )
                             }
+                            Spacer(Modifier.weight(1f))
                             if (hasKey) {
                                 TextButton(
                                     onClick = { initial?.id?.let(onDeleteApiKey) },
@@ -263,17 +316,26 @@ fun ModelEditScreen(
 
                     // --- 生成参数 ---------------------------------------------
                     FormSection(title = "生成参数") {
-                        Text(
-                            text = "温度 " + formatTemperature(temperature),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = extra.textSecondary,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "温度",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = extra.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = formatTemperature(temperature),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extra.textSecondary,
+                            )
+                        }
                         Slider(
                             value = temperature,
                             onValueChange = { temperature = it },
                             valueRange = TEMPERATURE_MIN..TEMPERATURE_MAX,
                             // 不设 steps：连续可调更适合调温度，分成几档反而限制用户。
                         )
+                        HairlineDivider()
                         FormField(
                             label = "最大输出 tokens",
                             value = maxOutputTokens,
@@ -281,6 +343,7 @@ fun ModelEditScreen(
                             placeholder = DEFAULT_MAX_OUTPUT_TOKENS.toString(),
                             keyboardType = KeyboardType.Number,
                         )
+                        HairlineDivider()
                         FormField(
                             label = "超时（毫秒）",
                             value = timeoutMs,
@@ -304,59 +367,42 @@ fun ModelEditScreen(
                             onCheckedChange = { supportsMultiTurn = it },
                         )
                     }
+                }
+            }
+        }
 
-                    // --- 校验与保存 -------------------------------------------
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(Space.md),
-                    ) {
-                        val errorText = validationError
-                        if (errorText != null) {
-                            // 校验错误没有「重试」语义，也不该伪装成可重试的系统错误：
-                            // 只借 ErrorCallout 的视觉与文案层级，不传 onRetry。
-                            ErrorCallout(
-                                error = AppError(code = ErrorCode.UNKNOWN, message = errorText),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                val problem = validate(
-                                    baseUrl = baseUrl,
-                                    modelId = modelId,
-                                    temperature = temperature,
-                                    maxOutputTokens = maxOutputTokens,
-                                    timeoutMs = timeoutMs,
-                                )
-                                validationError = problem
-                                if (problem == null) {
-                                    onSaveConfig(
-                                        buildConfig(
-                                            initial = initial,
-                                            kind = kind,
-                                            displayName = displayName,
-                                            baseUrl = baseUrl,
-                                            modelId = modelId,
-                                            temperature = temperature,
-                                            maxOutputTokens = maxOutputTokens,
-                                            timeoutMs = timeoutMs,
-                                            supportsStream = supportsStream,
-                                            supportsMultiTurn = supportsMultiTurn,
-                                        ),
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = adaptive.buttonMinHeight),
-                            shape = VariableCornerShape(Radius.md),
-                        ) {
-                            Text(
-                                text = "保存配置",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
+        // 底部固定操作栏：校验错误 + 保存按钮，长表单滑到哪都能直接保存。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            HairlineDivider()
+            ReadingColumn(
+                modifier = Modifier.padding(top = Space.sm, bottom = Space.md),
+            ) {
+                val errorText = validationError
+                if (errorText != null) {
+                    // 校验错误没有「重试」语义，也不该伪装成可重试的系统错误：
+                    // 只借 ErrorCallout 的视觉与文案层级，不传 onRetry。
+                    ErrorCallout(
+                        error = AppError(code = ErrorCode.UNKNOWN, message = errorText),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = Space.sm),
+                    )
+                }
+                Button(
+                    onClick = save,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = adaptive.buttonMinHeight),
+                    shape = VariableCornerShape(Radius.md),
+                ) {
+                    Text(
+                        text = "保存配置",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
@@ -452,6 +498,25 @@ private fun kindLabelOf(kind: ProviderKind): String = when (kind) {
     ProviderKind.WORKBUDDY -> "WorkBuddy"
 }
 
+/**
+ * 「选择模型」的可展开候选列表：常见模型 ID 建议，点选直接填入模型 ID 输入框。
+ * 手输永远可用，候选项只做快捷填充；当前已保存的模型 ID 不在建议里时补到最前。
+ */
+private fun modelSuggestions(kind: ProviderKind, currentId: String?): List<String> {
+    val presets = when (kind) {
+        ProviderKind.DEEPSEEK -> listOf("deepseek-chat", "deepseek-reasoner")
+        ProviderKind.WORKBUDDY -> listOf("deepseek-chat")
+        ProviderKind.OPENAI_COMPATIBLE -> listOf(
+            "gpt-4o-mini",
+            "gpt-4o",
+            "qwen-plus",
+            "glm-4-plus",
+        )
+    }
+    val current = currentId?.trim().orEmpty()
+    return if (current.isNotBlank() && current !in presets) listOf(current) + presets else presets
+}
+
 /** "0.70" 这种两位小数，够用且不会因浮点误差显示成 0.69999999。 */
 private fun formatTemperature(value: Float): String {
     val scaled = (value * 100f).toInt()
@@ -465,26 +530,34 @@ private fun formatTemperature(value: Float): String {
 // 私有小组件
 // ---------------------------------------------------------------------------
 
-/** 表单分组：SectionLabel 标题 + 纵向间距固定的字段区。 */
+/** 表单分组：缩进小标题 + 卡片容器（surface 底 + 大圆角）。 */
 @Composable
 private fun FormSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
-        SectionLabel(text = title)
+        SectionLabel(
+            text = title,
+            modifier = Modifier.padding(horizontal = Space.xs),
+        )
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Space.sm),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(VariableCornerShape(Radius.lg))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = adaptive.cardPadding, vertical = Space.md),
+            verticalArrangement = Arrangement.spacedBy(Space.md),
             content = content,
         )
     }
 }
 
-/** 一行输入。label 放外面而不是用 OutlinedTextField 的 label：占位与浮标同时出现会挤。 */
+/** 一行输入。label 放外面，避免占位与浮标同时出现挤在一起。 */
 @Composable
 private fun FormField(
     label: String,
@@ -505,6 +578,7 @@ private fun FormField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge,
             placeholder = {
                 Text(
                     text = placeholder,
@@ -513,6 +587,7 @@ private fun FormField(
                 )
             },
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = VariableCornerShape(Radius.sm),
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -532,53 +607,134 @@ private fun SwitchRow(
             .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = extra.textPrimary,
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = extra.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(Modifier.width(Space.md))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 /**
- * 类型选项：与设置页同样的单选药丸（磁石青描边 + 淡底色），
+ * 类型选项：Apple 分段控件里的一段，选中为白底/卡片色 + 主文字。
  * 带 RadioButton 角色与 selected 语义，不是只靠颜色区分选中态。
  */
 @Composable
-private fun KindOption(
+private fun SegmentedOption(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = VariableCornerShape(Radius.pill)
     Box(
-        modifier = Modifier
-            .clip(shape)
+        modifier = modifier
+            .clip(VariableCornerShape(Radius.xs))
             .background(
-                color = if (isSelected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                shape = shape,
-            )
-            .border(
-                width = 1.dp,
-                color = if (isSelected) accent.copy(alpha = 0.6f) else extra.hairline,
-                shape = shape,
+                if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
             )
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = isSelected }
-            .padding(horizontal = Space.md, vertical = Space.sm),
+            .padding(horizontal = Space.xs, vertical = Space.sm),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (isSelected) accent else extra.textSecondary,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (isSelected) extra.textPrimary else extra.textSecondary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * 模型选择器：一个可展开 / 收起的行，展开后列出 [modelSuggestions]；
+ * 点选候选项直接回填模型 ID（纯快捷填充，不改变手输与校验逻辑）。
+ */
+@Composable
+private fun ModelPicker(
+    kind: ProviderKind,
+    currentModelId: String,
+    initialModelId: String?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    val primary = MaterialTheme.colorScheme.primary
+    val options = remember(kind, initialModelId) {
+        modelSuggestions(kind, initialModelId)
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(vertical = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (expanded) "收起模型列表" else "选择模型",
+                style = MaterialTheme.typography.labelLarge,
+                color = primary,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) {
+                    Icons.Outlined.KeyboardArrowUp
+                } else {
+                    Icons.Outlined.KeyboardArrowDown
+                },
+                contentDescription = if (expanded) "收起模型列表" else "展开模型列表",
+                tint = primary,
+            )
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(VariableCornerShape(Radius.sm))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                options.forEachIndexed { index, option ->
+                    val isSelected = currentModelId.trim() == option
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.RadioButton) { onSelect(option) }
+                            .semantics { this.selected = isSelected }
+                            .padding(horizontal = Space.md, vertical = Space.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = option,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isSelected) primary else extra.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isSelected) {
+                            Spacer(Modifier.width(Space.sm))
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = "已选择",
+                                tint = primary,
+                            )
+                        }
+                    }
+                    if (index < options.lastIndex) {
+                        HairlineDivider(modifier = Modifier.padding(horizontal = Space.md))
+                    }
+                }
+            }
+        }
     }
 }
 

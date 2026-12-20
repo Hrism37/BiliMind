@@ -546,6 +546,8 @@ class ConnectionTester(
                     is AiStreamEvent.Delta -> {
                         if (deltas.length <= MAX_PROBE_STREAM_CHARS) deltas.append(event.text)
                     }
+                    // 思考过程不算正文增量，也不影响「流式是否可用」的判定。
+                    is AiStreamEvent.Reasoning -> Unit
                     is AiStreamEvent.Done -> Unit
                     is AiStreamEvent.Error -> failure = event.error
                 }

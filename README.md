@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.2.1，2026-12-20）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，测试与产物信息见本版本 [发布说明](docs/release-notes-v0.2.1.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.2.1 变更**：① 全新应用图标（浅蓝底 + 声波/文档图形，Adaptive Icon 多密度生成）；② UI/UX 细节打磨：Apple 式克制视觉与自适应布局（≥840dp 设置页左侧分区栏 + 右侧内容双栏、全宽按钮/卡片高度与字号随窗口 Class 放大、Models/首页/解析/资料库/下载/转写页统一 `LocalAdaptiveSizes`），首页/设置等卡片全面变曲率圆角，无说明性灰字；③ 对话与总结页聊天支持 Markdown 渲染（标题/粗斜体/行内代码/代码块/列表/引用/链接/分隔线，流式半截容错）；总结页「继续对话」改为**页内展开聊天面板**而非跳新界面，保留上下文；④ 剪贴板链接与快捷磁贴确认弹窗改为左侧「否」/右侧「是」横排、下方小字「仅转文本」；⑤ 彻底移除本地 SenseVoice ASR 引擎与设置项（仅保留 DeepSeek 云端转写引擎）；⑥ WorkBuddy 登录后自动拉取可用模型目录并写入模型配置（保留用户字段，401 自动刷新重试），模型管理可直接使用；⑦ 修复设置页分区/重复说明文字与四角圆角在控件上应用不统一的问题。v0.2.0 已修复音频提取 35% 卡死、流式输出中断、直链音视频解析、后台前台服务与通知、完成通知 1 分钟后退出、Shizuku 保活、TXT/DOCX 导出、清空历史、下载并发 32、完成通知自动续接总结等（详见 [v0.2.0 发布说明](docs/release-notes-v0.2.0.md)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / RAG 对话 → 阅读导出）已装配。**仍有的缺口**：下载页不能新建任务、全套链路未在真机验证；请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.2.2，2026-12-20）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，测试与产物信息见本版本 [发布说明](docs/release-notes-v0.2.2.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.2.2 变更**：① Apple 风格 UI 换新：黑白灰 + 科技蓝、更大页面标题、分组卡片与更清晰的间距层级，设置页/模型页在宽屏下双栏布局，模型编辑页可展开/收起的「选择模型」列表（常见 + 已配置 ID 可点选填入）；② 修复 DeepSeek 思考模式流式输出：解析 `delta.reasoning_content`/`reasoning` 并以独立 `Reasoning` 事件流式展示可折叠的「思考过程」，与正文分开、不混入正文；仅返回思考无正文时给出明确错误；③ 总结页新增「查看转写稿」与 TXT/DOCX 导出（仅转文字 / AI 总结完成后都能直接拿到可编辑转写稿），转写页顶栏也提供导出入口；④ 剪贴板/悬浮窗链接确认弹窗统一为左「否」右「是」+ 底部「仅转文本」。v0.2.1 已包含新图标、Apple 式自适应与变曲率圆角、对话 Markdown、页内续聊、移除本地 SenseVoice ASR、WorkBuddy 模型自动同步；v0.2.0 已修复音频提取 35% 卡死、流式中断、直链解析、后台前台服务、通知、Shizuku 保活、TXT/DOCX 导出、清空历史、下载并发 32、完成通知自动续接总结等（详见各版本 [发布说明](docs/release-notes-v0.2.1.md)、[v0.2.0 发布说明](docs/release-notes-v0.2.0.md)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / RAG 对话 → 阅读导出）已装配。**仍有的缺口**：下载页不能新建任务、全套链路未在真机验证；请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -57,20 +57,20 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 | `feature:parse` | 链接校验、解析后的视频详情、分 P 选择、解析模式提示 | ✅ |
 | `data:parser` | BV/AV/b23 链接解析、多 P 识别、WBI 签名、view/playurl 请求、字幕轨道获取；任意 http(s) 直链音视频（`DirectMediaLinkParser`，稳定哈希 bvid，进程内缓存直链，重启后需重新解析） | ✅ 解析逻辑与单测；Cookie 由「设置 → B 站 Cookie」提供（`SecretBackedCookieProvider`，Keystore 加密落盘）；⚠️ 未配置 Cookie 时为匿名请求，字幕常需登录而回退 ASR |
 | `data:download` | 单视频分块并发 Range 下载、Range 探测、断点续传（`.part` 文件 + 进度库）、暂停/继续/取消、直链过期 401/403 刷新回调 | ✅ 引擎已装配（`AppGraph.downloadEngine`），转写音频下载走其分块并发 + 仅 Wi-Fi 校验；下载页用户动作经 `EngineBackedDownloadRepository` 路由到引擎；**支持跨进程续传**：进程重启后任务重置为暂停，点「继续」由 `DownloadRepository.loadSpec` 读回入队时持久化的 url / 脱敏 headers / 块数 / 并发，按 `.part` 断点续传（仅任务记录被删或损坏时如实提示重新添加） |
-| `feature:download` | 下载任务列表：状态胶囊、阶段指示、进度/速度/ETA、模式与分块信息、失败重试/删除、恢复未完成任务 | ✅ 页面现在经引擎执行暂停/继续/重试/取消/删除（引擎 abort 协程并清理 `.part`）；⚠️ 页面不提供「新建下载任务」入口，任务由转写流程创建 |
+| `feature:download` | 下载任务列表：Apple 分组风格；状态胶囊、阶段指示、进度/速度/ETA、模式与分块信息、失败重试/删除、恢复未完成任务 | ✅ 页面现在经引擎执行暂停/继续/重试/取消/删除（引擎 abort 协程并清理 `.part`）；⚠️ 页面不提供「新建下载任务」入口，任务由转写流程创建 |
 | `data:media` | 自研 fMP4 demux（box 解析、moov/mdat、64 位 largesize、AAC 帧提取）→ MediaCodec AAC 解码 → 加窗 sinc 抗混叠重采样（Hann 窗）→ 16k mono PCM16 WAV → 能量端点切段；MP4/AAC 失败或直链为 MP3/WebM/MKV/FLAC/WAV 时回退系统 MediaExtractor/MediaCodec（`PlatformAudioExtractor`）；提取/解码带进度与 120s 无事件超时 | ✅ 已接入转写管线；真实样本 demux/解码待真机 |
 | `data:asr` | ASR 配置、provider 工厂、DeepSeek 云端 ASR（`/v1/tools/asr`，multipart `file`，≤120s、≤8MiB、180s 超时） | ✅ DeepSeek 云端（唯一引擎；本地 SenseVoice 已按用户要求移除） |
-| `data:llm`（OpenAI 兼容） | OpenAI 兼容 / DeepSeek provider：流式 SSE 与非流式、`stream_options.include_usage`、超时 1s–300s 钳制、错误映射 | ✅ |
+| `data:llm`（OpenAI 兼容） | OpenAI 兼容 / DeepSeek provider：流式 SSE 与非流式、解析 `reasoning_content`/`reasoning` 独立 `Reasoning` 事件、`stream_options.include_usage`、超时 1s–300s 钳制、错误映射（仅思考无正文报 `reasoning_only`） | ✅ |
 | `data:llm`（总结） | Map-Reduce 总结（`MAX_CHUNK_CHARS=2000`、`CHUNK_OVERLAP_CHARS=200`，默认上下文 32k、安全系数 0.6），笔记仍超限时树形合并；防幻觉提示词；章节结构（概述等） | ✅ |
 | `data:llm`（对话） | RAG 对话：`topK=8`、历史最多 12 条消息、引用 `[n]` 编号与片段、流式、持久化 | ✅（实际检索器为 `core:database` 的关键词实现） |
 | `data:rag` | BM25 索引/检索、中文分词 | ✅ 已装配（对话检索） |
 | `data:llm`（WorkBuddy） | 非官方客户端协议：OAuth 三步、token 刷新、模型目录、SSE 流式、`stream=false` 在 provider 内聚合、错误码映射 | ⚠️ 协议层与单测已完成，OAuth 账号登录/轮询/退出已接入「设置 → WorkBuddy 账号」；仍属**非官方客户端协议**，存在账号风控与合规风险（见 5.3），未知 providerId 不会被静默回落 |
-| `feature:summary` | 总结页：生成/失败重试/重新生成（二次确认覆盖）、流式输出、章节折叠、复制全文、可选中复制 | ✅ |
-| `feature:chat` | 对话页：消息流、引用 chip（可点击 seek 到时间戳）、失败重试、清空二次确认、底部输入（最多 4 行）+ 发送/停止、复制引用 | ✅（点击跳转能否定位取决于转写是否有真实时间戳） |
-| `feature:transcript` | 阅读页：搜索结果高亮与上下导航、字号/行距/段距调整、阅读位置记忆、复制全文、导出 TXT / DOCX（SAF `CreateDocument`）/ SRT / VTT（经系统分享） | ✅；⚠️ SRT/VTT 仅当转写为真实句级时间戳时可用，否则菜单禁用并提示 |
-| `feature:library` | 资料库：标题/UP 主搜索、状态筛选、排序（最近/标题/时长）、封面、状态胶囊、空态与清除筛选 | ✅ |
-| `feature:models` | 模型管理：新增/编辑/删除（二次确认）、设为总结/对话默认、密钥状态显示与修改、连接测试面板 | ✅ 管理；✅ 连接测试已接入真实探测（`ConnectionTestingAiModelRepository` 装饰器 → `ConnectionTester`：URL/网络/鉴权/模型/文本/流式 6 项，`allPassed` 不含流式项，面板把流式标为「不计入整体结论」） |
-| `feature:settings` | 外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、保留临时文件、默认总结/对话模型（选择器可展开/收起）、下载并发 1–32、分块大小 1/2/4/8 MiB、仅 Wi-Fi、清空历史（转写稿 + 总结 + 对话）、**B 站 Cookie**、**WorkBuddy 账号授权（登录后自动同步模型目录）**、Shizuku 可选保活、关于（转写引擎固定 DeepSeek 云端，不再提供本地 ASR 设置）；≥840dp 双栏布局 | ✅ 设置读写；⚠️ 仅凭单测与静态检查验证，未在真机逐项走查 |
+| `feature:summary` | 总结页：Apple 分组风格；生成/失败重试/重新生成（二次确认覆盖）、流式输出、可折叠「思考过程」、章节折叠、复制全文、可选中复制；「继续对话」页内展开聊天面板；「查看转写稿」与导出 TXT / DOCX | ✅ |
+| `feature:chat` | 对话页：Apple 分组风格；消息流（Markdown 渲染 + 可折叠思考过程）、引用 chip（可点击 seek 到时间戳）、失败重试、清空二次确认、底部输入（最多 4 行）+ 发送/停止、复制引用 | ✅（点击跳转能否定位取决于转写是否有真实时间戳） |
+| `feature:transcript` | 阅读页：Apple 风格；搜索结果高亮与上下导航、字号/行距/段距调整、阅读位置记忆、复制全文、顶栏「导出」按钮与菜单导出 TXT / DOCX（SAF `CreateDocument`）/ SRT / VTT（经系统分享） | ✅；⚠️ SRT/VTT 仅当转写为真实句级时间戳时可用，否则菜单禁用并提示 |
+| `feature:library` | 资料库：Apple 分组风格；标题/UP 主搜索、状态筛选、排序（最近/标题/时长）、封面、状态胶囊、空态与清除筛选 | ✅ |
+| `feature:models` | 模型管理：Apple 分组风格、宽屏左列表 + 右详情双栏；新增/编辑/删除（二次确认）、设为总结/对话默认、密钥状态显示与修改、连接测试面板；编辑页「选择模型」可展开/收起并点选已配置/常见模型 ID | ✅ 管理；✅ 连接测试已接入真实探测（`ConnectionTestingAiModelRepository` 装饰器 → `ConnectionTester`：URL/网络/鉴权/模型/文本/流式 6 项，`allPassed` 不含流式项，面板把流式标为「不计入整体结论」） |
+| `feature:settings` | Apple 分组风格；外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、保留临时文件、默认总结/对话模型（选择器可展开/收起）、下载并发 1–32、分块大小 1/2/4/8 MiB、仅 Wi-Fi、清空历史（转写稿 + 总结 + 对话）、**B 站 Cookie**、**WorkBuddy 账号授权（登录后自动同步模型目录）**、Shizuku 可选保活、关于（转写引擎固定 DeepSeek 云端，不再提供本地 ASR 设置）；≥840dp 双栏布局 | ✅ 设置读写；⚠️ 仅凭单测与静态检查验证，未在真机逐项走查 |
 | 数据层 | Room（12 实体，迁移策略）、DataStore 偏好、读取位置存储 | ✅ |
 | 安全 | AndroidKeyStore 生成 AES 密钥，AES/GCM/NoPadding 加密，密文 `base64(iv):base64(cipher)` 存 app 私有 SharedPreferences | ✅（真机锁屏/迁移行为待验证） |
 
@@ -193,7 +193,7 @@ graph TD
 | Android Gradle Plugin | 8.13.2 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | JVM 目标 | 17（`sourceCompatibility` / `targetCompatibility` / `jvmTarget`） |
-| 应用版本 | `versionName = "0.2.1"`，`versionCode = 5`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
+| 应用版本 | `versionName = "0.2.2"`，`versionCode = 6`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
 | Jetpack Compose BOM | 2026.02.00（ui / foundation / material3 / icons） |
 | Navigation Compose | 2.9.5 |
 | Lifecycle | 2.10.0 |
@@ -233,11 +233,8 @@ graph TD
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
 - release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
-- 最近一次成功的 assemble 产物：commit `fd9e4c3`（run `50511744245`，v0.2.1）：
-  - debug APK `bilimind-debug-fd9e4c3.apk`，**24,282,635 字节**（SHA-256 `85818b1c…`），debug 签名、未混淆；
-  - release APK `bilimind-release-0.2.1.apk`，**2,619,787 字节**（SHA-256 `44322fab…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
-  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.2.1.md](docs/release-notes-v0.2.1.md)（历史版本见 `docs/release-notes-*.md`）。
-- `unit-tests` 最近一次运行（同 commit）为 **success**：55 个测试套件、**747 个用例，0 失败 0 错误 0 跳过**（v0.2.1 移除了 SenseVoice 相关测试、新增 MarkdownParserTest 20 例与 WorkBuddyModelSyncTest）；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- 最近一次成功的 assemble 产物：v0.2.1 commit `fd9e4c3`（run `50511744245`）：debug APK `bilimind-debug-fd9e4c3.apk`（24,282,635 字节，SHA-256 `85818b1c…`）、release APK `bilimind-release-0.2.1.apk`（2,619,787 字节，SHA-256 `44322fab…`，R8 + 资源压缩 + 项目密钥签名）。v0.2.2（versionCode 6）的构建结果待 GitHub Actions 跑完后更新。
+- v0.2.1 的 `unit-tests` 为 **success**：55 个测试套件、**747 个用例，0 失败 0 错误 0 跳过**；v0.2.2 新增思考流式与导出相关测试，结果待 CI 更新；逐模块统计见 [测试报告](docs/07-测试报告.md)。
 
 ### 4.3 安装说明
 
@@ -245,12 +242,12 @@ graph TD
 # debug（包名 com.bilimind.app.debug，可与 release 并存）
 adb install -r bilimind-debug.apk
 # release（包名 com.bilimind.app，R8 混淆 + 资源压缩 + 项目密钥签名）
-adb install -r bilimind-release-0.2.1.apk
+adb install -r bilimind-release-0.2.2.apk
 ```
 
-- **release APK**：包名 `com.bilimind.app`，versionName `0.2.1`（versionCode 5），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
+- **release APK**：包名 `com.bilimind.app`，versionName `0.2.2`（versionCode 6），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
 - **debug APK**：包名 `com.bilimind.app.debug`（追加 `.debug` 后缀），debug 签名、未混淆、未压缩资源，仅用于测试与演示，**不可用于正式发布**。
-- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.2.1 发布说明](docs/release-notes-v0.2.1.md)。
+- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.2.2 发布说明](docs/release-notes-v0.2.2.md)。
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；**不申请存储权限**（应用私有目录 + 系统分享导出）。
 
 ---

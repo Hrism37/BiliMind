@@ -21,14 +21,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,14 +68,11 @@ import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.ui.component.EmptyState
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.HairlineDivider
-import com.bilimind.core.ui.component.PillTone
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SectionLabel
-import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.IconSize
-import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
@@ -121,10 +119,9 @@ fun HomeRoute(
 }
 
 /**
- * 首页：输入链接 → 选解析模式 → 解析；下方是最近处理列表。
+ * 首页：大标题 + 解析入口卡 + 最近处理分组卡片。
  *
- * 列表用「行 + 细线」而不是卡片：封面 96×54、标题两行、元信息一行，
- * 磁石青只出现在主按钮、当前选中的模式与选中标记上。
+ * 宽屏（EXPANDED/LARGE）左侧输入、右侧最近处理；窄屏按顺序排在一列里。
  */
 @Composable
 fun HomeScreen(
@@ -194,7 +191,8 @@ fun HomeScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopBar(
-                title = "BiliMind",
+                title = "",
+                showDivider = false,
                 actions = {
                     IconButton(
                         onClick = onOpenSearch,
@@ -234,6 +232,12 @@ fun HomeScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(end = Space.xxl),
                     ) {
+                        Text(
+                            text = "BiliMind",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = extra.textPrimary,
+                            modifier = Modifier.padding(top = Space.sm, bottom = Space.md),
+                        )
                         HomeEditor(
                             input = input,
                             inputError = inputError.ifEmpty { null },
@@ -254,7 +258,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.weight(1.1f).padding(start = Space.xxl)) {
                         SectionLabel(
                             text = "最近处理",
-                            modifier = Modifier.padding(top = Space.lg, bottom = Space.xs),
+                            modifier = Modifier.padding(top = Space.lg, bottom = Space.sm),
                         )
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -274,6 +278,14 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = Space.xxl),
                     ) {
+                        item(key = "title") {
+                            Text(
+                                text = "BiliMind",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = extra.textPrimary,
+                                modifier = Modifier.padding(top = Space.xs, bottom = Space.md),
+                            )
+                        }
                         item(key = "editor") {
                             HomeEditor(
                                 input = input,
@@ -298,7 +310,7 @@ fun HomeScreen(
                         item(key = "recent-label") {
                             SectionLabel(
                                 text = "最近处理",
-                                modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                                modifier = Modifier.padding(top = Space.xl, bottom = Space.sm),
                             )
                         }
                         recentListItems(state, onOpenVideo, onRequestDelete)
@@ -317,7 +329,7 @@ fun HomeScreen(
     }
 }
 
-/** 「最近处理」列表项：窄屏接在输入区下方，宽屏放在右侧栏，共用同一份渲染逻辑。 */
+/** 「最近处理」列表项：分组卡片，行间用内缩发丝线分隔。 */
 private fun LazyListScope.recentListItems(
     state: HomeUiState,
     onOpenVideo: (videoId: String) -> Unit,
@@ -350,13 +362,38 @@ private fun LazyListScope.recentListItems(
                 items = state.videos,
                 key = { _, video -> video.bvid },
             ) { index, video ->
-                RecentVideoRow(
-                    video = video,
-                    onClick = { onOpenVideo(video.bvid) },
-                    onLongClick = { onRequestDelete(video) },
-                )
-                if (index < state.videos.lastIndex) {
-                    HairlineDivider()
+                val lastIndex = state.videos.lastIndex
+                val shape = when {
+                    lastIndex == 0 -> VariableCornerShape(Radius.lg)
+                    index == 0 -> VariableCornerShape(
+                        radius = 0.dp,
+                        topStart = Radius.lg,
+                        topEnd = Radius.lg,
+                    )
+                    index == lastIndex -> VariableCornerShape(
+                        radius = 0.dp,
+                        bottomStart = Radius.lg,
+                        bottomEnd = Radius.lg,
+                    )
+                    else -> VariableCornerShape(0.dp)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surface),
+                ) {
+                    RecentVideoRow(
+                        video = video,
+                        onClick = { onOpenVideo(video.bvid) },
+                        onLongClick = { onRequestDelete(video) },
+                    )
+                    if (index < lastIndex) {
+                        val cardPadding = LocalAdaptiveSizes.current.cardPadding
+                        HairlineDivider(
+                            modifier = Modifier.padding(horizontal = cardPadding),
+                        )
+                    }
                 }
             }
         }
@@ -364,10 +401,7 @@ private fun LazyListScope.recentListItems(
 }
 
 /**
- * 首页上半部分：标题、链接输入 + 行内粘贴、模式二选一、解析主按钮。
- *
- * 模式两项是并排的两个可选项（胶囊 + 副说明），不是两张卡片：
- * 选项之间只靠磁石青胶囊、选中勾与说明文字的颜色区分，不加边框和底色。
+ * 首页解析入口卡：粘贴链接输入 + 解析模式分段控件 + 解析主按钮。
  */
 @Composable
 private fun HomeEditor(
@@ -384,94 +418,92 @@ private fun HomeEditor(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = Space.lg),
+            .padding(top = Space.xs),
     ) {
-        Text(
+        SectionLabel(
             text = "粘贴链接",
-            style = MaterialTheme.typography.headlineSmall,
-            color = extra.textPrimary,
+            modifier = Modifier.padding(start = Space.xs, bottom = Space.sm),
         )
-        Spacer(modifier = Modifier.height(Space.md))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(VariableCornerShape(Radius.lg))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(adaptive.cardPadding),
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = onInputChange,
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium,
-                placeholder = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    placeholder = {
+                        Text(
+                            text = "B站链接、音频/视频直链或 BV 号",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extra.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    isError = inputError != null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                    shape = VariableCornerShape(Radius.md),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = extra.textPrimary,
+                        unfocusedTextColor = extra.textPrimary,
+                        errorTextColor = extra.textPrimary,
+                        focusedContainerColor = MaterialTheme.colorScheme.background,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                        errorContainerColor = MaterialTheme.colorScheme.background,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = extra.hairline,
+                        errorBorderColor = MaterialTheme.colorScheme.error,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                    ),
+                )
+                Spacer(modifier = Modifier.width(Space.sm))
+                Button(
+                    onClick = onPaste,
+                    shape = VariableCornerShape(Radius.md),
+                    modifier = Modifier.heightIn(min = 52.dp),
+                    contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.sm),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
                     Text(
-                        text = "B站链接、音频/视频直链或 BV 号",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = extra.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "粘贴",
+                        style = MaterialTheme.typography.labelLarge,
                     )
-                },
-                isError = inputError != null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                shape = VariableCornerShape(Radius.md),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = extra.textPrimary,
-                    unfocusedTextColor = extra.textPrimary,
-                    errorTextColor = extra.textPrimary,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    errorContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = extra.hairline,
-                    errorBorderColor = MaterialTheme.colorScheme.error,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-            Spacer(modifier = Modifier.width(Space.xs))
-            TextButton(onClick = onPaste) {
+                }
+            }
+            if (inputError != null) {
                 Text(
-                    text = "粘贴",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = inputError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = Space.xs, start = Space.xs),
                 )
             }
         }
 
-        if (inputError != null) {
-            Text(
-                text = inputError,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = Space.xs),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(Space.xl))
-
-        SectionLabel(text = "解析模式")
-        Spacer(modifier = Modifier.height(Space.sm))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Space.md),
-        ) {
-            ModeOption(
-                modifier = Modifier.weight(1f),
-                label = parseModeLabel(ParseMode.TEXT_ONLY),
-                selected = mode == ParseMode.TEXT_ONLY,
-                // 仅转文字始终是中性胶囊：它不是「更智能」的那个选项，磁石青留给 AI 模式与选中勾。
-                tone = PillTone.NEUTRAL,
-                onClick = { onSelectMode(ParseMode.TEXT_ONLY) },
-            )
-            ModeOption(
-                modifier = Modifier.weight(1f),
-                label = parseModeLabel(ParseMode.AI),
-                selected = mode == ParseMode.AI,
-                tone = if (mode == ParseMode.AI) PillTone.ACCENT else PillTone.NEUTRAL,
-                onClick = { onSelectMode(ParseMode.AI) },
-            )
-        }
+        SectionLabel(
+            text = "解析模式",
+            modifier = Modifier.padding(start = Space.xs, top = Space.xl, bottom = Space.sm),
+        )
+        ModeSegmentedControl(
+            selected = mode,
+            onSelect = onSelectMode,
+        )
 
         Spacer(modifier = Modifier.height(Space.lg))
 
@@ -497,57 +529,59 @@ private fun HomeEditor(
     }
 }
 
-/**
- * 单个解析模式选项。
- *
- * [selected] 用「勾 + 说明文字颜色」表达，[tone] 单独传入是为了让「仅转文字」保持中性胶囊：
- * 选中态的无障碍信息由 `selectable(role = RadioButton)` 提供，勾本身对读屏隐藏，避免重复播报。
- */
+/** Apple 分段控件：仅转文字 / AI 智能解析。 */
 @Composable
-private fun ModeOption(
-    label: String,
-    selected: Boolean,
-    tone: PillTone,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ModeSegmentedControl(
+    selected: ParseMode,
+    onSelect: (ParseMode) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
-    val adaptive = LocalAdaptiveSizes.current
     Column(
-        modifier = modifier
-            .clip(VariableCornerShape(Radius.md))
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .heightIn(min = adaptive.touchTarget)
-            .padding(vertical = Space.xs),
-        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.sm))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(2.dp)
+            .selectableGroup(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            StatusPill(text = label, tone = tone)
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(IconSize.sm),
-                )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            ParseMode.entries.forEach { mode ->
+                val isSelected = mode == selected
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(VariableCornerShape(Radius.xs))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(mode) },
+                        )
+                        .padding(horizontal = Space.sm, vertical = Space.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = parseModeLabel(mode),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (isSelected) extra.textPrimary else extra.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * 最近处理的一行：96×54 封面 + 标题（最多两行）+ 元信息。
+ * 最近处理的一行：缩略图 + 标题（最多两行）+ 元信息。
  *
  * 点击进解析/总结页由 [onClick] 交给路由层决定；长按等同于删除入口，弹二次确认。
- * 没有「更多」菜单，避免首页多一层交互；删除入口对读屏不友好，所以同时把长按语义
- * 写进 [onLongClickLabel]，并保留点击为默认操作。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -568,7 +602,7 @@ private fun RecentVideoRow(
                 onClickLabel = "打开视频",
                 onLongClickLabel = "删除记录",
             )
-            .padding(vertical = Space.md),
+            .padding(horizontal = adaptive.cardPadding, vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RecentCover(coverUrl = video.coverUrl, durationMs = video.durationMs)
@@ -695,6 +729,7 @@ private fun DeleteConfirmDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = VariableCornerShape(Radius.xl),
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(

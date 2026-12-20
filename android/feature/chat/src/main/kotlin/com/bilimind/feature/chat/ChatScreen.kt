@@ -44,10 +44,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -330,7 +332,7 @@ fun ChatBody(
     // 自动跟随到底部：消息条数变化（新问题/新回答占位）或最后一条正文增长（流式逐字）时触发。
     // scrollToItem 会被列表夹到最大可滚动距离，所以短内容时不会把页面顶上去，长回答时看到最新一行。
     val lastMessage = state.messages.lastOrNull()
-    val lastLength = lastMessage?.content?.length ?: 0
+    val lastLength = (lastMessage?.content?.length ?: 0) + (lastMessage?.reasoning?.length ?: 0)
     LaunchedEffect(state.messages.size, lastLength) {
         if (state.messages.isNotEmpty()) {
             listState.scrollToItem(state.messages.lastIndex)
@@ -518,6 +520,13 @@ private fun ChatMessageItem(
                             modifier = Modifier.padding(bottom = Space.sm),
                         )
                     }
+                    if (message.reasoning.isNotEmpty()) {
+                        ThinkingBlock(
+                            reasoning = message.reasoning,
+                            isStreaming = isStreamingPlaceholder,
+                            modifier = Modifier.padding(bottom = if (message.content.isNotEmpty()) Space.sm else 0.dp),
+                        )
+                    }
                     if (message.content.isNotEmpty()) {
                         // AI 输出是 Markdown：标题/粗体/斜体/列表/代码块/引用/链接等交给 MarkdownText。
                         // 包 SelectionContainer，长按可选中复制正文。
@@ -528,7 +537,7 @@ private fun ChatMessageItem(
                             )
                         }
                     }
-                    if (isStreamingPlaceholder) {
+                    if (isStreamingPlaceholder && message.reasoning.isEmpty()) {
                         // 刚按下发送、还没收到第一个字：给一个低权重占位，避免一片空白像卡住。
                         Text(
                             text = "正在思考…",
@@ -575,6 +584,70 @@ private fun ChatMessageItem(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+    }
+}
+
+/**
+ * 思考过程块：思考中显示「正在思考…」+ 实时内容（次级文字色、可滚动、最多 220dp）；
+ * 正文开始后自动收起为「思考过程」标题，可展开回看。思考文本不属于正文，不参与复制。
+ */
+@Composable
+private fun ThinkingBlock(
+    reasoning: String,
+    isStreaming: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    var userExpanded by remember { mutableStateOf(false) }
+    val expanded = isStreaming || userExpanded
+    val reasoningScroll = rememberScrollState()
+    LaunchedEffect(reasoning.length, isStreaming) {
+        if (isStreaming) {
+            // 等新文本完成布局后再贴底，避免总是差一行的滞后。
+            withFrameNanos { }
+            reasoningScroll.scrollTo(reasoningScroll.maxValue)
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.lg))
+            .background(extra.surfaceMuted)
+            .padding(horizontal = Space.md, vertical = Space.xs),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !isStreaming) { userExpanded = !userExpanded }
+                .padding(vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (isStreaming) "正在思考…" else "思考过程",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isStreaming) MaterialTheme.colorScheme.primary else extra.textSecondary,
+                fontWeight = FontWeight.Medium,
+            )
+            if (!isStreaming) {
+                Text(
+                    text = if (expanded) "收起" else "展开",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extra.textTertiary,
+                )
+            }
+        }
+        if (expanded) {
+            Text(
+                text = reasoning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(reasoningScroll),
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.textSecondary,
+            )
         }
     }
 }

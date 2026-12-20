@@ -56,6 +56,7 @@ import java.util.concurrent.TimeUnit
  *
  * 契约：
  * - [streamChat] 的 `Delta` 拼接结果 == 非流式 [chat] 的文本；
+ * - 思考过程只以 [AiStreamEvent.Reasoning] 发出，绝不计入 `Delta` / [chat] 文本；
  * - 从未发出任何内容时以明确错误结束（不假装成功返回空串）；
  * - 收到 `[DONE]` 后不再发任何事件；
  * - `usage` 只在请求带了 `stream_options.include_usage` 时才由 SSE 末尾返回，缺失时为 null。
@@ -79,9 +80,11 @@ class OpenAiCompatAiProvider(
         var promptTokens: Int? = null
         var completionTokens: Int? = null
         var failure: AppError? = null
+        var sawReasoning = false
         streamChat(config, request).collect { event ->
             when (event) {
                 is AiStreamEvent.Delta -> text.append(event.text)
+                is AiStreamEvent.Reasoning -> sawReasoning = true
                 is AiStreamEvent.Done -> {
                     promptTokens = event.usagePrompt
                     completionTokens = event.usageCompletion
@@ -91,7 +94,9 @@ class OpenAiCompatAiProvider(
         }
         val error = failure
         if (error != null) return AppResult.Failure(error)
-        if (text.isEmpty()) return AppResult.Failure(emptyResponseError())
+        if (text.isEmpty()) {
+            return AppResult.Failure(if (sawReasoning) reasoningOnlyError() else emptyResponseError())
+        }
         return AppResult.Success(AiChatResponse(text.toString(), promptTokens, completionTokens))
     }
 
@@ -206,6 +211,7 @@ class OpenAiCompatAiProvider(
         config: AiProviderConfig,
     ): StreamOutcome {
         var emitted = false
+        var sawReasoning = false
         var done = false
         var promptTokens: Int? = null
         var completionTokens: Int? = null
@@ -228,6 +234,11 @@ class OpenAiCompatAiProvider(
             }
             event.promptTokens?.let { promptTokens = it }
             event.completionTokens?.let { completionTokens = it }
+            val reasoning = event.reasoning
+            if (!reasoning.isNullOrEmpty()) {
+                sawReasoning = true
+                send(AiStreamEvent.Reasoning(reasoning))
+            }
             val delta = event.delta
             if (!delta.isNullOrEmpty()) {
                 emitted = true
@@ -283,6 +294,10 @@ class OpenAiCompatAiProvider(
         }
 
         if (!emitted) {
+            if (sawReasoning) {
+                AppLogger.w(TAG, "OpenAI 兼容 SSE 只返回了思考过程 providerId=${config.id}")
+                return StreamOutcome(failure = reasoningOnlyError())
+            }
             AppLogger.w(TAG, "OpenAI 兼容 SSE 未返回任何内容 providerId=${config.id}")
             return StreamOutcome(failure = emptyResponseError())
         }
@@ -421,11 +436,13 @@ internal fun mergeSystemMessages(messages: List<AiMessage>): List<AiMessage> {
  * 返回 null 表示该行不值得处理（非 JSON、未知结构、没有任何可提取字段）。
  * 可提取字段：
  * - `choices[0].delta.content` / `choices[0].message.content` / `choices[0].text`（兼容旧接口）；
+ * - `choices[0].delta.reasoning_content` / `message.reasoning_content`（兼容 `reasoning` 字段）
+ *   作为独立的思考过程，不混入 `delta`；
  * - `usage.prompt_tokens` / `usage.completion_tokens`（流式末尾的用量块，常与 choices 并存）；
  * - 顶层 `error`（服务端在流中断时可能以 JSON 形式返回）。
  *
- * 注意：`delta.reasoning_content`（DeepSeek 思考过程）故意不进入 delta：正文区不应展示思维链，
- * 且思考内容不计入「回答文本」，避免 UI 把它与正文拼在一起。需要时由上层另开字段处理。
+ * 注意：思考过程（DeepSeek `reasoning_content`）进入 [SseEvent.reasoning]，绝不进入
+ * [SseEvent.delta]：正文区与最终回答只包含 `content`，由调用方决定是否展示思考过程。
  */
 internal fun parseSseData(payload: String): SseEvent? {
     val obj = parseJsonObject(payload) ?: return null
@@ -444,8 +461,14 @@ internal fun parseSseData(payload: String): SseEvent? {
     val prompt = usageToken(obj, "prompt_tokens")
     val completion = usageToken(obj, "completion_tokens")
     val delta = extractContentFromChoices(obj)
-    if (delta.isNullOrEmpty() && prompt == null && completion == null) return null
-    return SseEvent(delta = delta, promptTokens = prompt, completionTokens = completion)
+    val reasoning = extractReasoningFromChoices(obj)
+    if (delta.isNullOrEmpty() && reasoning.isNullOrEmpty() && prompt == null && completion == null) return null
+    return SseEvent(
+        delta = delta,
+        reasoning = reasoning,
+        promptTokens = prompt,
+        completionTokens = completion,
+    )
 }
 
 /** 解析非流式 `/chat/completions` 响应体。 */
@@ -474,7 +497,10 @@ internal fun parseNonStreamResponse(raw: String): AppResult<AiChatResponse> {
         )
     }
     val text = extractContentFromChoices(obj)
-    if (text.isNullOrEmpty()) return AppResult.Failure(emptyResponseError())
+    if (text.isNullOrEmpty()) {
+        val hasReasoning = !extractReasoningFromChoices(obj).isNullOrEmpty()
+        return AppResult.Failure(if (hasReasoning) reasoningOnlyError() else emptyResponseError())
+    }
     return AppResult.Success(
         AiChatResponse(
             text = text,
@@ -574,6 +600,14 @@ internal fun emptyResponseError(): AppError = AppError(
     retryable = true,
 )
 
+/** 只拿到思考过程、没有正文：比「没有返回任何内容」更具体，提示用户可以回去关掉深度思考。 */
+internal fun reasoningOnlyError(): AppError = AppError(
+    code = ErrorCode.UNKNOWN,
+    message = "模型只返回了思考过程，没有最终回答，请重试或关闭深度思考",
+    detail = "reasoning_only",
+    retryable = true,
+)
+
 internal fun invalidBaseUrlError(config: AiProviderConfig): AppError = AppError(
     code = ErrorCode.PROVIDER_UNSUPPORTED,
     message = "「${config.displayName.ifBlank { config.id }}」的接口地址无效，请到「模型」页填写以 http:// 或 https:// 开头的地址",
@@ -628,6 +662,21 @@ private fun extractContentFromChoices(obj: JsonObject): String? {
         ?: contentText(first["text"])
 }
 
+/**
+ * 取 `choices[0]` 的思考过程：`delta.reasoning_content`、`delta.reasoning`、
+ * `message.reasoning_content`、`message.reasoning` 依次兜底（不同兼容服务的字段名不同）。
+ */
+private fun extractReasoningFromChoices(obj: JsonObject): String? {
+    val choices = obj["choices"] as? JsonArray ?: return null
+    val first = choices.firstOrNull() as? JsonObject ?: return null
+    val delta = first["delta"] as? JsonObject
+    val message = first["message"] as? JsonObject
+    return contentText(delta?.get("reasoning_content"))
+        ?: contentText(delta?.get("reasoning"))
+        ?: contentText(message?.get("reasoning_content"))
+        ?: contentText(message?.get("reasoning"))
+}
+
 /** content 可能是字符串，也可能是 `[{type:"text", text:"..."}]` 数组；null/空串返回 null。 */
 private fun contentText(element: JsonElement?): String? = when (element) {
     null -> null
@@ -680,6 +729,7 @@ private fun truncateForDetail(raw: String): String {
 /** 单条 SSE 数据解析结果；error 非空时其余字段无意义。 */
 internal data class SseEvent(
     val delta: String? = null,
+    val reasoning: String? = null,
     val promptTokens: Int? = null,
     val completionTokens: Int? = null,
     val error: AppError? = null,

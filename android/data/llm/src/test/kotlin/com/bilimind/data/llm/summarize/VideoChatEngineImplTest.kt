@@ -441,6 +441,45 @@ class VideoChatEngineImplTest {
     }
 
     @Test
+    fun `思考过程转发为 Reasoning 且不进入回答正文`() {
+        val provider = FakeAiProvider()
+        provider.streamScript = {
+            emit(AiStreamEvent.Reasoning("先想"))
+            emit(AiStreamEvent.Reasoning("再答"))
+            emit(AiStreamEvent.Delta("回答"))
+            emit(AiStreamEvent.Done(null, null))
+        }
+
+        val events = askEvents(chatEngine(provider))
+
+        assertEquals(
+            "先想再答",
+            events.filterIsInstance<ChatEvent.Reasoning>().joinToString("") { it.text },
+        )
+        val done = events.last() as ChatEvent.Done
+        assertEquals("回答", done.fullText)
+    }
+
+    @Test
+    fun `只有思考没有正文时失败并提示关闭深度思考`() {
+        val provider = FakeAiProvider()
+        provider.streamScript = {
+            emit(AiStreamEvent.Reasoning("想"))
+            emit(AiStreamEvent.Done(null, null))
+        }
+        val repo = FakeChatRepository()
+
+        val events = askEvents(chatEngine(provider, repo = repo))
+
+        assertTrue(events.any { it is ChatEvent.Reasoning })
+        assertTrue(events.none { it is ChatEvent.Delta })
+        val failed = events.last() as ChatEvent.Failed
+        assertEquals("reasoning_only", failed.error.detail)
+        assertEquals("模型只返回了思考过程，没有最终回答，请重试或关闭深度思考", failed.error.message)
+        assertTrue(repo.appended.isEmpty())
+    }
+
+    @Test
     fun `回答为空时 Failed 且空 Delta 不透传也不落库`() {
         val provider = FakeAiProvider()
         provider.streamScript = {

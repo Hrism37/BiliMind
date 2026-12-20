@@ -3,6 +3,7 @@ package com.bilimind.feature.download
 import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,10 +45,9 @@ import com.bilimind.core.common.model.DownloadState
 import com.bilimind.core.ui.component.EmptyState
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.StatusPill
 import com.bilimind.core.ui.component.TopBar
-import com.bilimind.core.ui.component.rememberIsExpandedLayout
-import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
@@ -76,16 +79,13 @@ fun DownloadRoute(
 }
 
 /**
- * 下载页（Editorial Minimalism）。
+ * 下载页：大标题 + 状态统计 + 分组卡片任务列表。
  *
  * 布局取舍：
- * - 不把每个任务做成卡片：行与行之间只留 12dp 纵向留白和一条 [HairlineDivider]，
- *   一屏能扫到更多任务，标题、阶段、进度、操作都在固定的垂直节奏上；
- * - 进度条常驻（排队 0%、失败保留断点进度），只有颜色随状态变化，
- *   不靠「隐藏进度条」区分状态，避免行高跳动；
- * - 失败原因交给 [ErrorCallout]（只展示 error.message），重试按钮也由它承载，
- *   行底部不再重复放一个「重试」；其余操作只接 ViewModel 真实存在的方法：
- *   暂停 / 继续 / 取消 / 删除。
+ * - 每个任务是一张分组卡片里的一行，行间用内缩发丝线分隔；
+ * - 进度条常驻（排队 0%、失败保留断点进度），只有颜色随状态变化；
+ * - 失败原因交给 [ErrorCallout]，重试按钮也由它承载；其余操作只接 ViewModel 真实存在的方法：
+ *   暂停 / 继续 / 取消 / 删除；
  * - 顶栏副标题显示按真实状态统计的任务数（进行中 / 已暂停 / 已完成 / 失败）。
  */
 @Composable
@@ -101,8 +101,10 @@ fun DownloadScreen(
     onOpenTranscribe: (bvid: String, partId: Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
     val gutter = adaptive.screenGutter
+    val summary = downloadSummary(state.rows)
 
     Column(
         modifier = modifier
@@ -110,10 +112,28 @@ fun DownloadScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         TopBar(
-            title = "下载",
-            subtitle = downloadSummary(state.rows),
+            title = "",
             onBack = onBack,
+            showDivider = false,
         )
+
+        ReadingColumn(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(top = Space.xs, bottom = Space.md)) {
+                Text(
+                    text = "下载",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = extra.textPrimary,
+                )
+                if (summary.isNotBlank()) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                    )
+                }
+            }
+        }
 
         val actionError = state.error
         if (actionError != null) {
@@ -132,47 +152,58 @@ fun DownloadScreen(
             when {
                 state.loading && state.rows.isEmpty() -> LoadingBox()
 
-                state.showEmpty -> EmptyState(
-                    title = "还没有下载任务",
-                    body = "在首页解析视频后，选择清晰度即可加入下载队列。",
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .widthIn(max = adaptive.contentMaxWidth)
-                        .fillMaxWidth(),
-                )
+                state.showEmpty -> ReadingColumn(modifier = Modifier.fillMaxSize()) {
+                    EmptyState(
+                        title = "还没有下载任务",
+                        body = "在首页解析视频后，选择清晰度即可加入下载队列。",
+                    )
+                }
 
-                else -> LazyColumn(
-                    // widthIn 必须写在 fillMaxSize 之前：先限制最大宽度，再填满约束，
-                    // 否则 fillMaxSize 会先把宽度顶到屏宽，widthIn 就失效了。
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .widthIn(max = adaptive.contentMaxWidth)
-                        .fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = gutter,
-                        end = gutter,
-                        top = Space.xs,
-                        bottom = Space.xxl,
-                    ),
-                ) {
-                    itemsIndexed(
-                        items = state.rows,
-                        key = { _, row -> row.taskId },
-                    ) { index, row ->
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            DownloadRow(
-                                row = row,
-                                busy = row.taskId in state.busyIds,
-                                onPause = onPause,
-                                onResume = onResume,
-                                onRetry = onRetry,
-                                onCancel = onCancel,
-                                onDelete = onDelete,
-                                onOpenTranscribe = onOpenTranscribe,
-                            )
-                            // 只在行与行之间画线，列表末尾和空态都不留多余的横线。
-                            if (index < state.rows.lastIndex) {
-                                HairlineDivider()
+                else -> ReadingColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = Space.xxl),
+                    ) {
+                        itemsIndexed(
+                            items = state.rows,
+                            key = { _, row -> row.taskId },
+                        ) { index, row ->
+                            val lastIndex = state.rows.lastIndex
+                            val shape = when {
+                                lastIndex == 0 -> VariableCornerShape(Radius.lg)
+                                index == 0 -> VariableCornerShape(
+                                    radius = 0.dp,
+                                    topStart = Radius.lg,
+                                    topEnd = Radius.lg,
+                                )
+                                index == lastIndex -> VariableCornerShape(
+                                    radius = 0.dp,
+                                    bottomStart = Radius.lg,
+                                    bottomEnd = Radius.lg,
+                                )
+                                else -> VariableCornerShape(0.dp)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .background(MaterialTheme.colorScheme.surface),
+                            ) {
+                                DownloadRow(
+                                    row = row,
+                                    busy = row.taskId in state.busyIds,
+                                    onPause = onPause,
+                                    onResume = onResume,
+                                    onRetry = onRetry,
+                                    onCancel = onCancel,
+                                    onDelete = onDelete,
+                                    onOpenTranscribe = onOpenTranscribe,
+                                )
+                                if (index < lastIndex) {
+                                    HairlineDivider(
+                                        modifier = Modifier.padding(horizontal = adaptive.cardPadding),
+                                    )
+                                }
                             }
                         }
                     }
@@ -183,10 +214,7 @@ fun DownloadScreen(
 }
 
 /**
- * 动作失败横幅（暂停/取消等操作的失败原因）。
- *
- * 只展示文案、不显示「重试」：失败的是某个用户动作，具体目标已经不在当前上下文里，
- * 再绑一个不确定的重试动作只会误导；用户看完点「知道了」关闭即可。
+ * 动作失败横幅（暂停/取消等操作的失败原因）：只展示文案、不显示「重试」。
  */
 @Composable
 private fun ActionErrorBanner(
@@ -230,10 +258,9 @@ private fun ActionErrorBanner(
 }
 
 /**
- * 单条下载任务：行式排版，不用 Card。
+ * 单条下载任务（分组卡片内一行）。
  *
- * 信息顺序按「用户扫读时最想知道的」排列：
- * 标题 + 状态 → 进行到哪一步 → 进度/百分比 → 大小/速度/剩余 → 模式与分块 → 失败原因 → 操作。
+ * 信息顺序：标题 + 状态 → 阶段 → 进度/百分比 → 大小/速度/剩余 → 模式 → 失败原因 → 操作。
  */
 @Composable
 private fun DownloadRow(
@@ -253,7 +280,6 @@ private fun DownloadRow(
     // 「去转写」入口，避免用户以为下载完就自动开始转写/解析。
     val audioTarget = remember(row.taskId) { parseAudioTaskId(row.taskId) }
     // busy 时把 ErrorCallout 的重试也拿掉，和底部按钮一样进入「处理中」不可点状态。
-    // 显式写成 val 再赋值，避免嵌套 lambda 在 if 分支里依赖类型推断。
     val retryAction: (() -> Unit)? = if (busy) {
         null
     } else {
@@ -264,13 +290,13 @@ private fun DownloadRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = Space.md),
+            .padding(horizontal = adaptive.cardPadding, vertical = Space.md),
     ) {
         // 标题最多两行；状态胶囊固定在右上角，不随标题长短左右跳。
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 text = row.title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = extra.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -290,8 +316,7 @@ private fun DownloadRow(
 
         Spacer(Modifier.height(Space.sm))
 
-        // 进度条 + 百分比：所有状态都画出进度（排队为 0%、失败保留断点进度），
-        // 颜色随状态变化。这样「每项都有进度」可以稳定扫读，行高也不会因状态抖动。
+        // 进度条 + 百分比：所有状态都画出进度（排队为 0%、失败保留断点进度）。
         Row(verticalAlignment = Alignment.CenterVertically) {
             LinearProgressIndicator(
                 progress = { row.progress },
@@ -300,7 +325,7 @@ private fun DownloadRow(
                     .height(4.dp)
                     .clip(VariableCornerShape(Radius.pill)),
                 color = progressColorFor(row.state),
-                trackColor = extra.hairline,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
             Spacer(Modifier.width(Space.sm))
             Text(
@@ -312,8 +337,7 @@ private fun DownloadRow(
 
         Spacer(Modifier.height(Space.xs))
 
-        // 大小 / 速度 / 剩余时间：速度和 ETA 算不出时 ViewModel 给 null，这里就不拼，
-        // 宁可不显示也不显示 0 B/s 或 0 秒。
+        // 大小 / 速度 / 剩余时间：速度和 ETA 算不出时 ViewModel 给 null，这里就不拼。
         val metaText = buildString {
             append(row.bytesText)
             row.speedText?.let {
@@ -352,7 +376,6 @@ private fun DownloadRow(
         }
 
         // 失败原因：ErrorCallout 只显示 error.message；retryable 时自带「重试」。
-        // 重试走 ViewModel.retry（→ repository.resume），是真实支持的路径。
         if (failure != null) {
             Spacer(Modifier.height(Space.sm))
             ErrorCallout(
@@ -368,6 +391,7 @@ private fun DownloadRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             if (busy) {
                 Text(
@@ -378,44 +402,78 @@ private fun DownloadRow(
             }
             Spacer(Modifier.weight(1f))
             if (row.state == DownloadState.COMPLETED && audioTarget != null) {
-                TextButton(
+                Button(
                     onClick = { onOpenTranscribe(audioTarget.first, audioTarget.second) },
                     enabled = !busy,
-                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
-                    contentPadding = PaddingValues(horizontal = Space.md),
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    shape = VariableCornerShape(Radius.sm),
+                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.xs),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = extra.textTertiary,
+                    ),
                 ) {
                     Text(
                         text = "去转写",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (busy) extra.textTertiary else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
             val actions = actionsFor(row.state)
             for (action in actions) {
-                TextButton(
-                    onClick = {
-                        when (action.kind) {
-                            ActionKind.PAUSE -> onPause(row.taskId)
-                            ActionKind.RESUME -> onResume(row.taskId)
-                            ActionKind.CANCEL -> onCancel(row.taskId)
-                            ActionKind.DELETE -> onDelete(row.taskId)
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
-                    contentPadding = PaddingValues(horizontal = Space.md),
-                ) {
-                    Text(
-                        text = action.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = when {
-                            busy -> extra.textTertiary
-                            action.danger -> extra.danger
-                            action.primary -> MaterialTheme.colorScheme.primary
-                            else -> extra.textSecondary
+                if (action.primary) {
+                    Button(
+                        onClick = {
+                            when (action.kind) {
+                                ActionKind.PAUSE -> onPause(row.taskId)
+                                ActionKind.RESUME -> onResume(row.taskId)
+                                ActionKind.CANCEL -> onCancel(row.taskId)
+                                ActionKind.DELETE -> onDelete(row.taskId)
+                            }
                         },
-                    )
+                        enabled = !busy,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        shape = VariableCornerShape(Radius.sm),
+                        contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.xs),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            disabledContentColor = extra.textTertiary,
+                        ),
+                    ) {
+                        Text(
+                            text = action.label,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            when (action.kind) {
+                                ActionKind.PAUSE -> onPause(row.taskId)
+                                ActionKind.RESUME -> onResume(row.taskId)
+                                ActionKind.CANCEL -> onCancel(row.taskId)
+                                ActionKind.DELETE -> onDelete(row.taskId)
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                    ) {
+                        Text(
+                            text = action.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when {
+                                busy -> extra.textTertiary
+                                action.danger -> extra.danger
+                                action.primary -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -424,9 +482,6 @@ private fun DownloadRow(
 
 /**
  * 四步阶段指示：圆点 + 文案 + 细线连接，一行排完。
- *
- * 连接线全部用 hairline 中性色：如果给「已走过」的线染强调色，整行会变成一条进度条，
- * 和下面的真实进度条抢注意力；阶段只负责表达「走到哪一步」，进度由进度条说。
  */
 @Composable
 private fun StageSteps(
@@ -500,8 +555,6 @@ private fun stepColorFor(status: StageStepStatus): Color {
 @Composable
 private fun progressColorFor(state: DownloadState): Color {
     val extra = LocalBiliMindExtra.current
-    // 下载与合并都是「正在推进」，统一用唯一强调色 Magnet；暂停/完成/失败用语义色。
-    // 不用 biliPink：它在新设计里只给来源标记，不给进度条。
     return when (state) {
         DownloadState.WAITING -> extra.textTertiary
         DownloadState.DOWNLOADING -> MaterialTheme.colorScheme.primary
@@ -562,16 +615,23 @@ private fun actionsFor(state: DownloadState): List<ActionSpec> = when (state) {
 @Composable
 private fun LoadingBox() {
     val extra = LocalBiliMindExtra.current
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(Space.xl),
-        contentAlignment = Alignment.Center,
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        CircularProgressIndicator(
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.height(Space.md))
         Text(
             text = "正在读取下载任务…",
             style = MaterialTheme.typography.bodyMedium,
-            color = extra.textTertiary,
+            color = extra.textSecondary,
         )
     }
 }

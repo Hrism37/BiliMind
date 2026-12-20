@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 与 Compose 侧 Palette.Paper / PaperDark 保持一致，仅用于启动窗口底色。 -->
-    <color name="window_background">#FFF7F8FA</color>
+    <color name="window_background">#FFF2F2F7</color>
     <!-- 与用户提供的应用图标底色（浅蓝）保持一致；前景为声波+文档标志。 -->
     <color name="ic_launcher_background">#FFDCEAFE</color>
 </resources>

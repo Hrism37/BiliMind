@@ -3,21 +3,17 @@ package com.bilimind.app.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -27,8 +23,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,12 +34,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,9 +64,8 @@ import com.bilimind.app.tile.TileClipboard
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
+import com.bilimind.core.ui.component.HairlineDivider
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
-import com.bilimind.core.ui.theme.Radius
-import com.bilimind.core.ui.theme.VariableCornerShape
 import com.bilimind.feature.chat.ChatRoute
 import com.bilimind.feature.chat.ChatViewModel
 import com.bilimind.feature.chat.ChatViewModelFactory
@@ -179,66 +171,38 @@ fun BiliMindRoot(
             TileClipResult.NoLink -> ""
         }
         val suspicious = result is TileClipResult.Suspicious
-        AlertDialog(
-            onDismissRequest = {
+        LinkConfirmDialog(
+            title = stringResource(
+                if (suspicious) R.string.tile_suspicious_title else R.string.tile_confirm_title,
+            ),
+            url = raw.take(160),
+            message = if (suspicious) stringResource(R.string.tile_suspicious_hint) else null,
+            confirmLabel = if (suspicious) stringResource(R.string.tile_suspicious_edit) else "是",
+            onDismiss = {
                 onTileRequestConsumed(event.id)
                 tileDialogEvent = null
             },
-            shape = VariableCornerShape(Radius.lg),
-            title = {
-                Text(
-                    stringResource(
-                        if (suspicious) R.string.tile_suspicious_title else R.string.tile_confirm_title,
-                    ),
-                )
-            },
-            text = {
-                Text(
-                    if (suspicious) {
-                        stringResource(R.string.tile_suspicious_hint) + "\n\n" + raw.take(120)
-                    } else {
-                        stringResource(R.string.tile_confirm_body, raw.take(120))
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onTileRequestConsumed(event.id)
-                    tileDialogEvent = null
-                    if (suspicious) {
-                        // 情况 C：可疑内容 → 首页预填，由用户自己改。
-                        homePrefill = raw
-                        homePrefillNonce += 1
-                        navigateTab(BottomTab.Home)
-                    } else {
-                        // 情况 A：确认是 B站链接 → 解析详情页（默认遵循上次模式）。
-                        navController.navigate(Routes.parse(raw, ParseMode.AI))
-                    }
-                }) {
-                    Text(
-                        stringResource(
-                            if (suspicious) R.string.tile_suspicious_edit else R.string.tile_confirm_parse,
-                        ),
-                    )
+            onConfirm = {
+                onTileRequestConsumed(event.id)
+                tileDialogEvent = null
+                if (suspicious) {
+                    // 情况 C：可疑内容 → 首页预填，由用户自己改。
+                    homePrefill = raw
+                    homePrefillNonce += 1
+                    navigateTab(BottomTab.Home)
+                } else {
+                    // 情况 A：确认是 B站链接 → 解析详情页（AI 模式）。
+                    navController.navigate(Routes.parse(raw, ParseMode.AI))
                 }
             },
-            dismissButton = {
-                Row {
-                    if (!suspicious) {
-                        TextButton(onClick = {
-                            onTileRequestConsumed(event.id)
-                            tileDialogEvent = null
-                            navController.navigate(Routes.parse(raw, ParseMode.TEXT_ONLY))
-                        }) {
-                            Text("仅转文字")
-                        }
-                    }
-                    TextButton(onClick = {
-                        onTileRequestConsumed(event.id)
-                        tileDialogEvent = null
-                    }) {
-                        Text("否")
-                    }
+            textOnlyLabel = if (suspicious) null else "仅转文本",
+            onTextOnly = if (suspicious) {
+                null
+            } else {
+                {
+                    onTileRequestConsumed(event.id)
+                    tileDialogEvent = null
+                    navController.navigate(Routes.parse(raw, ParseMode.TEXT_ONLY))
                 }
             },
         )
@@ -267,80 +231,22 @@ fun BiliMindRoot(
 
     val clipboardRaw = clipboardDialogRaw
     if (tileDialogEvent == null && clipboardRaw != null) {
-        // 为什么不用 AlertDialog：Material3 的 AlertDialog 只支持「取消在左、确认在右」的按钮槽位，
-        // 无法在按钮行下方再放一行低权重的「仅转文本」。这里用 Dialog + Surface 自绘：
-        // 主操作横排（左「否」右「是」），「仅转文本」作为按钮下方的小字入口。
-        val dialogExtra = LocalBiliMindExtra.current
-        Dialog(onDismissRequest = { clipboardDialogRaw = null }) {
-            Surface(
-                shape = VariableCornerShape(Radius.lg),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                ) {
-                    Text(
-                        text = "发现剪贴板链接",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = dialogExtra.textPrimary,
-                    )
-                    Text(
-                        text = clipboardRaw.take(160),
-                        modifier = Modifier.padding(top = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = dialogExtra.textSecondary,
-                    )
-                    // 主操作：左「否」右「是」，与常见的「取消在左、确认在右」一致。
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = { clipboardDialogRaw = null }) {
-                            Text(
-                                text = "否",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = dialogExtra.textSecondary,
-                            )
-                        }
-                        TextButton(onClick = {
-                            clipboardDialogRaw = null
-                            navController.navigate(Routes.parse(clipboardRaw, ParseMode.AI))
-                        }) {
-                            Text(
-                                text = "是",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    // 仅转文本：按钮下方居中的小字入口（低权重，避免与「是」抢主操作）。
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TextButton(
-                            onClick = {
-                                clipboardDialogRaw = null
-                                navController.navigate(Routes.parse(clipboardRaw, ParseMode.TEXT_ONLY))
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "仅转文本",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = dialogExtra.textTertiary,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        LinkConfirmDialog(
+            title = "发现剪贴板链接",
+            url = clipboardRaw.take(160),
+            confirmLabel = "是",
+            dismissLabel = "否",
+            textOnlyLabel = "仅转文本",
+            onConfirm = {
+                clipboardDialogRaw = null
+                navController.navigate(Routes.parse(clipboardRaw, ParseMode.AI))
+            },
+            onDismiss = { clipboardDialogRaw = null },
+            onTextOnly = {
+                clipboardDialogRaw = null
+                navController.navigate(Routes.parse(clipboardRaw, ParseMode.TEXT_ONLY))
+            },
+        )
     }
 
     val clipboard = remember(context) {
@@ -366,22 +272,33 @@ fun BiliMindRoot(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar && !expandedLayout) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    BottomTab.entries.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navigateTab(tab) },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(stringResource(tab.labelRes)) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                unselectedIconColor = extra.textSecondary,
-                                unselectedTextColor = extra.textSecondary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            ),
-                        )
+                Column {
+                    HairlineDivider()
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                    ) {
+                        BottomTab.entries.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab) },
+                                icon = { Icon(tab.icon, contentDescription = null) },
+                                label = {
+                                    Text(
+                                        stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = extra.textSecondary,
+                                    unselectedTextColor = extra.textSecondary,
+                                    indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -393,23 +310,39 @@ fun BiliMindRoot(
                 .padding(innerPadding),
         ) {
             if (showBottomBar && expandedLayout) {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                    BottomTab.entries.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { navigateTab(tab) },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(stringResource(tab.labelRes)) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                unselectedIconColor = extra.textSecondary,
-                                unselectedTextColor = extra.textSecondary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            ),
-                        )
+                Row(modifier = Modifier.fillMaxHeight()) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.width(88.dp),
+                    ) {
+                        BottomTab.entries.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab) },
+                                icon = { Icon(tab.icon, contentDescription = null) },
+                                label = {
+                                    Text(
+                                        stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = extra.textSecondary,
+                                    unselectedTextColor = extra.textSecondary,
+                                    indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                            )
+                        }
                     }
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(0.5.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
                 }
             }
             NavHost(

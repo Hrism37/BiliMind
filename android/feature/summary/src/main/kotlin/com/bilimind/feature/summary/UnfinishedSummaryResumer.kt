@@ -115,6 +115,7 @@ class UnfinishedSummaryResumer(
                             event.fraction.coerceIn(0f, 1f),
                         )
                         is SummaryEvent.Delta -> SummaryTaskHooks.progress(bvid, title, "生成正文", null)
+                        is SummaryEvent.Reasoning -> SummaryTaskHooks.progress(bvid, title, "正在思考", null)
                         is SummaryEvent.Done -> {
                             val saveResult = runCatching { summaryRepository.saveSummary(event.doc) }.getOrNull()
                             if (saveResult is AppResult.Success) {

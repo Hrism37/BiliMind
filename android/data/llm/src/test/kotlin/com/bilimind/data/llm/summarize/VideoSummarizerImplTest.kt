@@ -367,6 +367,43 @@ class VideoSummarizerImplTest {
     }
 
     @Test
+    fun `思考过程转发为 SummaryEvent Reasoning 且不进入总结正文`() {
+        val provider = FakeAiProvider()
+        provider.streamScript = {
+            emit(AiStreamEvent.Reasoning("先思考"))
+            emit(AiStreamEvent.Delta("## 一句话概括\n正文"))
+            emit(AiStreamEvent.Done(null, null))
+        }
+
+        val events = collectEvents(provider, testTranscript(listOf(testSegment(0, "短内容"))))
+
+        assertEquals(
+            "先思考",
+            events.filterIsInstance<SummaryEvent.Reasoning>().joinToString("") { it.text },
+        )
+        val done = events.last() as SummaryEvent.Done
+        assertFalse("思考过程不能进入总结正文", done.doc.content.contains("先思考"))
+        assertTrue(done.doc.content.contains("正文"))
+    }
+
+    @Test
+    fun `只有思考没有总结正文时失败并提示关闭深度思考`() {
+        val provider = FakeAiProvider()
+        provider.streamScript = {
+            emit(AiStreamEvent.Reasoning("想"))
+            emit(AiStreamEvent.Done(null, null))
+        }
+
+        val events = collectEvents(provider, testTranscript(listOf(testSegment(0, "短内容"))))
+
+        assertTrue(events.any { it is SummaryEvent.Reasoning })
+        assertTrue(events.none { it is SummaryEvent.Delta })
+        val failed = events.last() as SummaryEvent.Failed
+        assertEquals("reasoning_only", failed.error.detail)
+        assertEquals("模型只返回了思考过程，没有最终回答，请重试或关闭深度思考", failed.error.message)
+    }
+
+    @Test
     fun `模型没有返回任何内容时 Failed 且不产生 Delta`() {
         val provider = FakeAiProvider()
         provider.streamScript = {

@@ -44,6 +44,8 @@ dependencies {
     // 「继续对话」在总结页内展开聊天面板：复用 feature:chat 的 ChatPanel / ChatViewModel。
     // feature:chat 不反向依赖 summary，不会形成循环依赖。
     implementation(project(":feature:chat"))
+    // 总结页导出转写稿 TXT/DOCX：SAF CreateDocument。
+    implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)

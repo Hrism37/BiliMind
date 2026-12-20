@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
  * @param id DB 行 id（正数）或临时 id（负数，表示尚未落库的乐观消息）
  * @param role 发送方
  * @param content 消息正文；AI 流式阶段是当前已收到的全部文本（只增不减）
+ * @param reasoning 模型思考过程（仅本轮内存态，不落库、不进入 content / 复制内容）
  * @param citations 引用片段（来自 `ChatEvent.Citations` 或解析 `citationsJson`）
  * @param modelLabel 生成该回答的模型显示名（仅 AI 消息可能有）
  * @param createdAt 创建时间（毫秒）
@@ -45,6 +46,7 @@ data class ChatUiMessage(
     val id: Long,
     val role: ChatRole,
     val content: String,
+    val reasoning: String = "",
     val citations: List<RetrievedSegment> = emptyList(),
     val modelLabel: String? = null,
     val createdAt: Long = 0L,
@@ -133,6 +135,12 @@ class ChatViewModel(
     /** 本轮正在流式生成的 AI 占位消息 id；停止时按它精确移除。 */
     private var pendingAssistantId: Long? = null
 
+    /**
+     * 本轮已完成的回答正文 → 思考过程。DB 回读确认落库后会替换本地占位消息，
+     * 这里让思考过程在本次页面生命周期内继续可折叠查看；不写入数据库，重进页面后不再保留。
+     */
+    private val reasoningByContent = mutableMapOf<String, String>()
+
     /** 临时消息 id 生成器（从 -1 递减），与 DB 正数 id 永不相交。 */
     private var tempIdCounter: Long = 0L
 
@@ -172,6 +180,7 @@ class ChatViewModel(
         local = emptyList()
         hiddenIds.clear()
         hiddenForRegenerate = emptyList()
+        reasoningByContent.clear()
         _uiState.value = ChatUiState()
 
         val token = ++requestToken
@@ -327,6 +336,7 @@ class ChatViewModel(
         hiddenForRegenerate = emptyList()
         local = emptyList()
         persisted = emptyList()
+        reasoningByContent.clear()
         _uiState.value = _uiState.value.copy(isGenerating = false, error = null)
         rebuildMessages()
 
@@ -472,6 +482,7 @@ class ChatViewModel(
             }
 
             var citations: List<RetrievedSegment> = emptyList()
+            var sawReasoning = false
             var terminal = false
             try {
                 chatEngine.ask(
@@ -498,6 +509,13 @@ class ChatViewModel(
                             }
                         }
 
+                        is ChatEvent.Reasoning -> {
+                            if (event.text.isNotEmpty()) {
+                                sawReasoning = true
+                                appendPendingReasoning(assistantUi.id, event.text)
+                            }
+                        }
+
                         is ChatEvent.Done -> {
                             val content = event.fullText.ifBlank {
                                 local.firstOrNull { it.id == assistantUi.id }?.content.orEmpty()
@@ -509,8 +527,12 @@ class ChatViewModel(
                                     assistantId = assistantUi.id,
                                     error = AppError(
                                         code = ErrorCode.UNKNOWN,
-                                        message = "模型没有返回回答内容，请重试",
-                                        detail = "empty_answer",
+                                        message = if (sawReasoning) {
+                                            "模型只返回了思考过程，没有最终回答，请重试或关闭深度思考"
+                                        } else {
+                                            "模型没有返回回答内容，请重试"
+                                        },
+                                        detail = if (sawReasoning) "reasoning_only" else "empty_answer",
                                         retryable = true,
                                     ),
                                 )
@@ -617,7 +639,15 @@ class ChatViewModel(
      * 3. 重建 `messages`。
      */
     private fun onPersisted(rows: List<ChatUiMessage>) {
-        persisted = rows
+        // 库里的回答没有思考过程；用本轮内存映射补回，保证 Done 后仍可展开查看思考。
+        persisted = rows.map { row ->
+            if (row.role == ChatRole.ASSISTANT) {
+                val reasoning = reasoningByContent[row.content]
+                if (!reasoning.isNullOrEmpty()) row.copy(reasoning = reasoning) else row
+            } else {
+                row
+            }
+        }
         if (local.isNotEmpty()) {
             local = local.filter { pending ->
                 val alreadyStored = persisted.any { stored ->
@@ -654,10 +684,19 @@ class ChatViewModel(
         rebuildMessages()
     }
 
+    /** 向本地叠加层的 AI 占位追加思考过程；只增不减，绝不改动 content。 */
+    private fun appendPendingReasoning(id: Long, delta: String) {
+        if (local.none { it.id == id }) return
+        local = local.map { if (it.id == id) it.copy(reasoning = it.reasoning + delta) else it }
+        rebuildMessages()
+    }
+
     /** 回答完成：把占位替换为最终全文与引用，并结束生成本轮。 */
     private fun finishAssistant(id: Long, fullText: String, citations: List<RetrievedSegment>) {
         val fallbackCitations = local.firstOrNull { it.id == id }?.citations.orEmpty()
         val finalCitations = if (citations.isNotEmpty()) citations else fallbackCitations
+        val reasoning = local.firstOrNull { it.id == id }?.reasoning.orEmpty()
+        if (reasoning.isNotEmpty()) reasoningByContent[fullText] = reasoning
         local = local.map {
             if (it.id == id) it.copy(content = fullText, citations = finalCitations) else it
         }

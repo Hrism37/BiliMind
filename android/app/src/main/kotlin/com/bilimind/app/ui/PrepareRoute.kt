@@ -1,19 +1,24 @@
 package com.bilimind.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,8 +29,11 @@ import com.bilimind.core.ui.component.EmptyState
 import com.bilimind.core.ui.component.ErrorCallout
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
+import com.bilimind.core.ui.theme.VariableCornerShape
 
 /**
  * 准备页 ViewModel：只观察应用级 [PrepareTaskManager] 的状态，不拥有任务生命周期。
@@ -91,11 +99,15 @@ fun PrepareRoute(
     }
 
     val extra = LocalBiliMindExtra.current
+    val sizes = LocalAdaptiveSizes.current
     val running = state as? PrepareStatus.Running
     Column(modifier = Modifier.fillMaxSize()) {
         TopBar(
-            title = "准备中",
-            subtitle = "字幕优先，没有可用字幕再转写音频",
+            title = when (state) {
+                is PrepareStatus.Failed -> "准备失败"
+                is PrepareStatus.Cancelled -> "已取消"
+                else -> "准备中"
+            },
             onBack = onBack,
             actions = {
                 if (running != null) {
@@ -110,55 +122,57 @@ fun PrepareRoute(
             },
         )
         ReadingColumn(modifier = Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(Space.xl))
+            Spacer(Modifier.height(Space.xxl))
             when (val s = state) {
                 PrepareStatus.Idle -> Unit
                 is PrepareStatus.Running -> {
-                    Text(
-                        text = s.label,
+                    val fraction = s.fraction.coerceIn(0f, 1f)
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = extra.textPrimary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(Space.md))
-                    LinearProgressIndicator(
-                        progress = { s.fraction.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(Space.sm))
-                    Text(
-                        text = "${(s.fraction * 100).toInt()}%",
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(Space.md))
-                    Text(
-                        text = "可以先去干别的，回来时进度还在；只有点右上角「取消」才会停止。",
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
+                        shape = VariableCornerShape(Radius.xxl),
+                        color = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = sizes.cardPadding, vertical = Space.xxl),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Space.md),
+                        ) {
+                            Text(
+                                text = "${(fraction * 100).toInt()}",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = extra.textPrimary,
+                            )
+                            Text(
+                                text = s.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = extra.textSecondary,
+                                textAlign = TextAlign.Center,
+                            )
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = Space.xs)
+                                    .height(6.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = extra.surfaceMuted,
+                                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            )
+                        }
+                    }
                 }
                 is PrepareStatus.Failed -> {
                     ErrorCallout(
                         error = s.error,
                         onRetry = { vm.start() },
                     )
-                    Spacer(Modifier.height(Space.md))
-                    Text(
-                        text = "已下载的音频会保留，重试时不必重新下载；也可以返回后换一种识别方式。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                    )
                 }
                 is PrepareStatus.Cancelled -> {
                     EmptyState(
                         title = "已取消本次准备",
-                        body = "已下载的音频仍保留在缓存中，重新开始后可以直接复用。",
+                        body = "已下载的音频仍保留，可直接重新开始。",
                         actionLabel = "重新开始",
                         onAction = { vm.start() },
                     )

@@ -4,9 +4,13 @@ import com.bilimind.core.ui.theme.VariableCornerShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,9 +30,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +42,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +52,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bilimind.core.common.export.TranscriptDocumentExporter
 import com.bilimind.core.common.model.SummaryDoc
+import com.bilimind.core.common.model.Transcript
 import com.bilimind.core.common.model.TranscriptSource
 import com.bilimind.core.common.repo.SummaryStage
 import com.bilimind.core.ui.component.EmptyState
@@ -58,7 +69,11 @@ import com.bilimind.core.ui.theme.IconSize
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
+import java.io.IOException
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * AI 总结页的 Route：只负责订阅状态、按路由参数触发加载、把回调接到 ViewModel。
@@ -94,6 +109,8 @@ fun SummaryRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val videoTitle by viewModel.videoTitle.collectAsStateWithLifecycle()
+    val reasoning by viewModel.streamingReasoning.collectAsStateWithLifecycle()
+    val transcript by viewModel.transcript.collectAsStateWithLifecycle()
 
     // 只在 bvid/partId 真的变化时重新加载；页面重组不该把正在生成的总结冲掉。
     LaunchedEffect(bvid, partId) {
@@ -134,6 +151,8 @@ fun SummaryRoute(
         videoTitle = videoTitle,
         modifier = modifier,
         chatPanel = chatPanel,
+        reasoning = reasoning,
+        transcript = transcript,
     )
 }
 
@@ -171,6 +190,8 @@ fun SummaryScreen(
     videoTitle: String = "",
     modifier: Modifier = Modifier,
     chatPanel: (@Composable (Modifier) -> Unit)? = null,
+    reasoning: String = "",
+    transcript: Transcript? = null,
 ) {
     val extra = LocalBiliMindExtra.current
     val context = LocalContext.current
@@ -289,14 +310,19 @@ fun SummaryScreen(
                 }
 
                 is SummaryUiState.Running -> {
-                    RunningContent(state = state, modifier = Modifier.fillMaxSize())
+                    RunningContent(state = state, reasoning = reasoning, modifier = Modifier.fillMaxSize())
                 }
 
                 is SummaryUiState.Streaming -> {
-                    // 可选中复制：流式阶段用户可能想立刻摘一段。
-                    SelectionContainer {
-                        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            ReadingColumn(modifier = Modifier.padding(vertical = Space.xl)) {
+                    // 可选中复制：流式阶段用户可能想立刻摘一段；思考过程放在选区之外。
+                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        ReadingColumn(modifier = Modifier.padding(vertical = Space.xl)) {
+                            if (reasoning.isNotEmpty()) {
+                                // 正文已开始：思考收进可展开的「思考过程」，不再抢占正文位置。
+                                ThinkingProcess(reasoning = reasoning, streaming = false)
+                                Spacer(Modifier.height(Space.lg))
+                            }
+                            SelectionContainer {
                                 MarkdownText(text = state.text)
                             }
                         }
@@ -308,6 +334,8 @@ fun SummaryScreen(
                         doc = state.doc,
                         videoTitle = videoTitle,
                         onOpenChat = onOpenChat,
+                        reasoning = reasoning,
+                        transcript = transcript,
                         modifier = Modifier.fillMaxSize(),
                         chatPanel = chatPanel,
                     )
@@ -349,7 +377,11 @@ fun SummaryScreen(
  * 其它阶段很快过去，堆百分比反而制造焦虑。进度值来自引擎事件，不从 UI 侧造数。
  */
 @Composable
-private fun RunningContent(state: SummaryUiState.Running, modifier: Modifier = Modifier) {
+private fun RunningContent(
+    state: SummaryUiState.Running,
+    modifier: Modifier = Modifier,
+    reasoning: String = "",
+) {
     val extra = LocalBiliMindExtra.current
     val fraction = state.fraction.coerceIn(0f, 1f)
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
@@ -376,6 +408,74 @@ private fun RunningContent(state: SummaryUiState.Running, modifier: Modifier = M
                     .clip(VariableCornerShape(Radius.pill)),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = extra.hairline,
+            )
+            if (reasoning.isNotEmpty()) {
+                Spacer(Modifier.height(Space.xl))
+                ThinkingProcess(reasoning = reasoning, streaming = true)
+            }
+        }
+    }
+}
+
+/**
+ * 思考过程块：思考中显示「正在思考…」+ 实时内容（次级文字色、可滚动、高度上限 220dp）；
+ * 正文开始后收进可展开的「思考过程」区域。思考文本不参与总结正文、复制全文与落库。
+ */
+@Composable
+private fun ThinkingProcess(
+    reasoning: String,
+    streaming: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    var userExpanded by remember { mutableStateOf(false) }
+    val expanded = streaming || userExpanded
+    val reasoningScroll = rememberScrollState()
+    LaunchedEffect(reasoning.length, streaming) {
+        if (streaming) {
+            // 等新文本完成布局后再贴底，避免总是差一行的滞后。
+            withFrameNanos { }
+            reasoningScroll.scrollTo(reasoningScroll.maxValue)
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.lg))
+            .background(extra.surfaceMuted)
+            .padding(horizontal = Space.md, vertical = Space.xs),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !streaming) { userExpanded = !userExpanded }
+                .padding(vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (streaming) "正在思考…" else "思考过程",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (streaming) MaterialTheme.colorScheme.primary else extra.textSecondary,
+                fontWeight = FontWeight.Medium,
+            )
+            if (!streaming) {
+                Text(
+                    text = if (expanded) "收起" else "展开",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extra.textTertiary,
+                )
+            }
+        }
+        if (expanded) {
+            Text(
+                text = reasoning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(reasoningScroll),
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.textSecondary,
             )
         }
     }
@@ -404,6 +504,8 @@ private fun DoneContent(
     onOpenChat: () -> Unit,
     modifier: Modifier = Modifier,
     chatPanel: (@Composable (Modifier) -> Unit)? = null,
+    reasoning: String = "",
+    transcript: Transcript? = null,
 ) {
     val extra = LocalBiliMindExtra.current
     // 容错解析：sectionsJson 为空/非法/非数组都返回 emptyList，下面回退到 doc.content。
@@ -421,8 +523,7 @@ private fun DoneContent(
                 .weight(if (chatExpanded && chatPanel != null) 0.42f else 1f)
                 .fillMaxWidth(),
         ) {
-            SelectionContainer {
-                Column(modifier = Modifier.fillMaxSize().verticalScroll(summaryScrollState)) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(summaryScrollState)) {
                     ReadingColumn(modifier = Modifier.padding(top = Space.xl, bottom = Space.xxl)) {
                         Text(
                             text = videoTitle.ifBlank { "总结" },
@@ -433,13 +534,23 @@ private fun DoneContent(
                         HairlineDivider()
                         Spacer(Modifier.height(Space.xl))
 
-                        if (sections.isEmpty()) {
-                            // sectionsJson 坏了也要能读：只展示原始正文，不让整页报错。
-                            MarkdownText(text = doc.content)
-                        } else {
-                            sections.forEachIndexed { index, section ->
-                                if (index > 0) Spacer(Modifier.height(Space.xl))
-                                SectionBlock(section = section)
+                        if (reasoning.isNotEmpty()) {
+                            ThinkingProcess(reasoning = reasoning, streaming = false)
+                            Spacer(Modifier.height(Space.xl))
+                        }
+
+                        // 思考过程不属于正文：选区只包住总结正文，避免被复制进总结。
+                        SelectionContainer {
+                            Column {
+                                if (sections.isEmpty()) {
+                                    // sectionsJson 坏了也要能读：只展示原始正文，不让整页报错。
+                                    MarkdownText(text = doc.content)
+                                } else {
+                                    sections.forEachIndexed { index, section ->
+                                        if (index > 0) Spacer(Modifier.height(Space.xl))
+                                        SectionBlock(section = section)
+                                    }
+                                }
                             }
                         }
 
@@ -447,6 +558,8 @@ private fun DoneContent(
                         HairlineDivider()
                         Spacer(Modifier.height(Space.md))
                         MetaLine(doc = doc)
+                        Spacer(Modifier.height(Space.lg))
+                        TranscriptActions(transcript = transcript, videoTitle = videoTitle)
                         Spacer(Modifier.height(Space.lg))
                         if (!(chatExpanded && chatPanel != null)) {
                             TextButton(
@@ -468,7 +581,6 @@ private fun DoneContent(
                             }
                         }
                     }
-                }
             }
         }
 
@@ -500,6 +612,202 @@ private fun DoneContent(
             }
             chatPanel(Modifier.weight(0.58f).fillMaxWidth())
         }
+    }
+}
+
+/** 完成态转写稿区块（卡片）：查看全文 + 导出 TXT / DOCX（SAF CreateDocument）。 */
+@Composable
+private fun TranscriptActions(
+    transcript: Transcript?,
+    videoTitle: String,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showTranscript by remember { mutableStateOf(false) }
+    val title = videoTitle.ifBlank { "视频转写" }
+
+    fun handleExportResult(uri: Uri?, format: SummaryExportFormat) {
+        if (uri == null) return
+        val current = transcript ?: return
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                writeTranscriptDocument(context, uri, current, title, format)
+            }
+            Toast.makeText(context, if (ok) "已导出转写稿" else "导出失败，请重试", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val txtLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(TranscriptDocumentExporter.TXT_MIME),
+    ) { uri -> handleExportResult(uri, SummaryExportFormat.TXT) }
+    val docxLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(TranscriptDocumentExporter.DOCX_MIME),
+    ) { uri -> handleExportResult(uri, SummaryExportFormat.DOCX) }
+
+    fun requestExport(format: SummaryExportFormat) {
+        val current = transcript ?: return
+        val fileName = TranscriptDocumentExporter.fileName(title, current.videoId, format.extension)
+        when (format) {
+            SummaryExportFormat.TXT -> txtLauncher.launch(fileName)
+            SummaryExportFormat.DOCX -> docxLauncher.launch(fileName)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.xl))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(Space.lg),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "转写稿",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = extra.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (transcript != null) {
+                TextButton(
+                    onClick = { showTranscript = true },
+                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
+                ) {
+                    Text(
+                        text = "查看全文",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+        if (transcript == null) {
+            Text(
+                text = "这条视频还没有可用的转写稿",
+                modifier = Modifier.padding(top = Space.xs),
+                style = MaterialTheme.typography.bodySmall,
+                color = extra.textTertiary,
+            )
+        } else {
+            Spacer(Modifier.height(Space.sm))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            ) {
+                Button(
+                    onClick = { requestExport(SummaryExportFormat.TXT) },
+                    modifier = Modifier.weight(1f),
+                    shape = VariableCornerShape(Radius.md),
+                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
+                ) {
+                    Text("导出 TXT", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                    onClick = { requestExport(SummaryExportFormat.DOCX) },
+                    modifier = Modifier.weight(1f),
+                    shape = VariableCornerShape(Radius.md),
+                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
+                ) {
+                    Text("导出 DOCX", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+
+    if (showTranscript) {
+        val current = transcript ?: return
+        AlertDialog(
+            onDismissRequest = { showTranscript = false },
+            title = {
+                Text(
+                    text = "转写稿",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
+                )
+            },
+            text = {
+                SelectionContainer {
+                    Text(
+                        text = transcriptBody(current),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textPrimary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTranscript = false }) {
+                    Text(
+                        text = "关闭",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { requestExport(SummaryExportFormat.TXT) }) {
+                        Text(
+                            text = "导出 TXT",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    TextButton(onClick = { requestExport(SummaryExportFormat.DOCX) }) {
+                        Text(
+                            text = "导出 DOCX",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
+
+private enum class SummaryExportFormat(val extension: String) {
+    TXT("txt"),
+    DOCX("docx"),
+}
+
+/** 转写正文：按 orderIndex 稳定排序、每段一行（不含时间码，避免伪造成句级时间）。 */
+private fun transcriptBody(transcript: Transcript): String =
+    transcript.segments.sortedBy { it.orderIndex }.joinToString("\n") { it.text }
+
+/** 把转写稿写入用户通过 SAF 选定的 Uri；失败返回 false，不抛给界面。 */
+private fun writeTranscriptDocument(
+    context: Context,
+    uri: Uri,
+    transcript: Transcript,
+    videoTitle: String,
+    format: SummaryExportFormat,
+): Boolean {
+    return try {
+        val body = transcriptBody(transcript)
+        val bytes = when (format) {
+            SummaryExportFormat.TXT ->
+                TranscriptDocumentExporter.toTxt(videoTitle.ifBlank { "视频转写" }, body).toByteArray(Charsets.UTF_8)
+            SummaryExportFormat.DOCX ->
+                TranscriptDocumentExporter.toDocx(videoTitle.ifBlank { "视频转写" }, body)
+        }
+        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: return false
+        stream.use { it.write(bytes) }
+        true
+    } catch (e: IOException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    } catch (e: IllegalArgumentException) {
+        false
     }
 }
 

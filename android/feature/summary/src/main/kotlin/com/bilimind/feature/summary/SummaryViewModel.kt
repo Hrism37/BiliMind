@@ -89,6 +89,17 @@ class SummaryViewModel(
     private val _videoTitle = MutableStateFlow("")
     val videoTitle: StateFlow<String> = _videoTitle.asStateFlow()
 
+    /**
+     * 本轮模型思考过程（DeepSeek reasoning_content 等），只增不减；正文开始/完成/Done 后仍保留，
+     * 供页面折叠查看。绝不写入总结文档、复制全文或数据库。
+     */
+    private val _streamingReasoning = MutableStateFlow("")
+    val streamingReasoning: StateFlow<String> = _streamingReasoning.asStateFlow()
+
+    /** 当前视频/分 P 的转写稿；供完成态「查看转写稿 / 导出 TXT·DOCX」使用。 */
+    private val _transcript = MutableStateFlow<Transcript?>(null)
+    val transcript: StateFlow<Transcript?> = _transcript.asStateFlow()
+
     /** 最近一次生成请求的输入；用于 tmux 结束后的取消恢复，以及 regenerate/retry 复用。 */
     private data class SummaryInput(
         val video: VideoInfo,
@@ -132,6 +143,7 @@ class SummaryViewModel(
         currentBvid = video.bvid.ifBlank { transcript.videoId }
         currentPartId = transcript.partId
         _videoTitle.value = video.title
+        _transcript.value = transcript
         lastInput = input
         start(input)
     }
@@ -153,6 +165,8 @@ class SummaryViewModel(
         currentPartId = partId
         lastInput = null
         _videoTitle.value = ""
+        _transcript.value = null
+        _streamingReasoning.value = ""
         _uiState.value = SummaryUiState.Idle
 
         viewModelScope.launch {
@@ -165,6 +179,8 @@ class SummaryViewModel(
                 if (resolvedPartId > 0L) transcriptRepository?.getTranscript(bvid, resolvedPartId) else null
             }
             if (token != requestToken) return@launch
+            // 只要读到了转写就先交给完成态页面（即使视频信息缺失，也能查看/导出转写稿）。
+            if (transcript != null) _transcript.value = transcript
             if (video != null && transcript != null) {
                 currentPartId = transcript.partId
                 lastInput = SummaryInput(
@@ -236,6 +252,7 @@ class SummaryViewModel(
         job?.cancel()
         val token = ++requestToken
         stateBeforeRun = stableStateBeforeRun()
+        _streamingReasoning.value = ""
         _uiState.value = SummaryUiState.Running(SummaryStage.ESTIMATING_TOKENS, 0f)
         val launched = viewModelScope.launch {
             collectGeneration(input, token)
@@ -269,6 +286,7 @@ class SummaryViewModel(
         cancelRunningForReplacement()
         val token = ++requestToken
         stateBeforeRun = stableStateBeforeRun()
+        _streamingReasoning.value = ""
         _uiState.value = SummaryUiState.Running(SummaryStage.ESTIMATING_TOKENS, 0f)
         val launched = viewModelScope.launch {
             val video = safeCall("读取视频信息失败") { videoRepository?.getVideo(bvid) }
@@ -297,6 +315,7 @@ class SummaryViewModel(
             )
             lastInput = input
             _videoTitle.value = video.title
+            _transcript.value = transcript
             collectGeneration(input, token)
         }
         job = launched
@@ -343,6 +362,7 @@ class SummaryViewModel(
         }
 
         val buffer = StringBuilder()
+        val reasoningBuffer = StringBuilder()
         var sawDelta = false
         var streamingReported = false
         SummaryTaskHooks.progress(input.video.bvid, input.video.title, "准备总结", 0f)
@@ -383,6 +403,14 @@ class SummaryViewModel(
                         }
                     }
 
+                    is SummaryEvent.Reasoning -> {
+                        if (event.text.isNotEmpty()) {
+                            reasoningBuffer.append(event.text)
+                            _streamingReasoning.value = reasoningBuffer.toString()
+                            SummaryTaskHooks.progress(input.video.bvid, input.video.title, "正在思考", null)
+                        }
+                    }
+
                     is SummaryEvent.Done -> {
                         if (event.doc.content.isBlank()) {
                             if (token == requestToken) {
@@ -391,8 +419,12 @@ class SummaryViewModel(
                             _uiState.value = SummaryUiState.Failed(
                                 AppError(
                                     code = ErrorCode.UNKNOWN,
-                                    message = "模型没有返回总结内容，请重新生成",
-                                    detail = "empty_summary",
+                                    message = if (reasoningBuffer.isNotEmpty()) {
+                                        "模型只返回了思考过程，没有最终回答，请重试或关闭深度思考"
+                                    } else {
+                                        "模型没有返回总结内容，请重新生成"
+                                    },
+                                    detail = if (reasoningBuffer.isNotEmpty()) "reasoning_only" else "empty_summary",
                                     retryable = true,
                                 )
                             )

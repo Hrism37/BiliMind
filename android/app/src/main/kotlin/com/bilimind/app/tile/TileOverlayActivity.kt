@@ -8,44 +8,18 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.bilimind.app.BiliMindApplication
 import com.bilimind.app.MainActivity
+import com.bilimind.app.ui.LinkConfirmDialog
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.result.AppResult
 import com.bilimind.core.ui.theme.BiliMindTheme
 import com.bilimind.core.ui.theme.ThemeMode
-import com.bilimind.core.ui.theme.VariableCornerShape
 import kotlinx.coroutines.launch
 
 /**
@@ -171,87 +145,27 @@ private fun OverlayContent(
     onTextOnly: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val dimInteraction = remember { MutableInteractionSource() }
-    val cardInteraction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f))
-            .clickable(interactionSource = dimInteraction, indication = null) { onDismiss() },
-        contentAlignment = Alignment.Center,
-    ) {
-        val raw = when (state) {
-            is OverlayState.Ready -> state.raw
-            is OverlayState.Resolving -> state.raw
-            is OverlayState.Error -> state.raw
-            OverlayState.Reading -> null
-        }
-        if (raw == null) return@Box
-        Card(
-            modifier = Modifier
-                .padding(24.dp)
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
-                .clickable(interactionSource = cardInteraction, indication = null) { },
-            shape = VariableCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = raw,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state is OverlayState.Error) {
-                    Text(
-                        text = state.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                // 主操作横排：左「否」右「是」（是 = 按 AI 模式解析链接）。
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        enabled = state !is OverlayState.Resolving,
-                    ) { Text("否") }
-                    Button(
-                        onClick = { onAiParse(raw) },
-                        enabled = state !is OverlayState.Resolving,
-                        shape = VariableCornerShape(14.dp),
-                    ) { Text("是") }
-                }
-                // 仅转文本：主操作按钮下方居中的小字入口（低权重，不抢「是」）。
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TextButton(
-                        onClick = { onTextOnly(raw) },
-                        enabled = state !is OverlayState.Resolving,
-                    ) {
-                        Text(
-                            text = if (state is OverlayState.Resolving) "处理中…" else "仅转文本",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    val raw = when (state) {
+        is OverlayState.Ready -> state.raw
+        is OverlayState.Resolving -> state.raw
+        is OverlayState.Error -> state.raw
+        OverlayState.Reading -> null
+    } ?: return
+    val busy = state is OverlayState.Resolving
+    LinkConfirmDialog(
+        title = "发现剪贴板链接",
+        url = raw.take(160),
+        message = if (state is OverlayState.Error) {
+            "无法仅转文本：${state.message}"
+        } else {
+            null
+        },
+        confirmLabel = "是",
+        dismissLabel = "否",
+        textOnlyLabel = if (busy) "处理中…" else "仅转文本",
+        onConfirm = { onAiParse(raw) },
+        onDismiss = onDismiss,
+        onTextOnly = { onTextOnly(raw) },
+        busy = busy,
+    )
 }

@@ -614,6 +614,7 @@ class VideoSummarizerImpl(
             stream = true,
         )
         val text = StringBuilder()
+        var sawReasoning = false
         var streamError: AppError? = null
 
         try {
@@ -623,6 +624,14 @@ class VideoSummarizerImpl(
                         if (event.text.isNotEmpty()) {
                             text.append(event.text)
                             emit(SummaryEvent.Delta(event.text))
+                        }
+                    }
+
+                    // 思考过程单独转发，UI 用来展示「正在思考」；不进入最终总结内容。
+                    is AiStreamEvent.Reasoning -> {
+                        if (event.text.isNotEmpty()) {
+                            sawReasoning = true
+                            emit(SummaryEvent.Reasoning(event.text))
                         }
                     }
 
@@ -648,8 +657,12 @@ class VideoSummarizerImpl(
         if (content.isBlank()) {
             val empty = AppError(
                 code = ErrorCode.UNKNOWN,
-                message = "模型没有返回总结内容，请重试",
-                detail = "empty_summary",
+                message = if (sawReasoning) {
+                    "模型只返回了思考过程，没有最终回答，请重试或关闭深度思考"
+                } else {
+                    "模型没有返回总结内容，请重试"
+                },
+                detail = if (sawReasoning) "reasoning_only" else "empty_summary",
                 retryable = true,
             )
             AppLogger.w(TAG, "总结流结束但内容为空")

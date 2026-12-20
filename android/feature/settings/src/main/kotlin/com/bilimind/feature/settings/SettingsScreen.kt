@@ -5,8 +5,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +26,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
@@ -52,8 +60,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bilimind.core.common.error.AppError
@@ -298,16 +308,13 @@ fun SettingsScreen(
     val sectionContent: @Composable (SettingsSection) -> Unit = { section ->
         when (section) {
             SettingsSection.APPEARANCE -> {
-                ChoiceSettingRow(title = "暗色模式") {
-                    SelectPillGroup {
-                        DarkMode.entries.forEach { mode ->
-                            SelectPill(
-                                label = darkModeLabel(mode),
-                                isSelected = preferences.darkMode == mode,
-                                onClick = { onDarkMode(mode) },
-                            )
-                        }
-                    }
+                ChoiceSettingRow(title = "外观") {
+                    AppleSegmentedControl(
+                        options = DarkMode.entries,
+                        selected = preferences.darkMode,
+                        onSelect = onDarkMode,
+                        label = ::darkModeLabel,
+                    )
                 }
                 HairlineDivider()
                 SettingRow(title = "AMOLED 纯黑背景", enabled = amoledEnabled) {
@@ -320,15 +327,12 @@ fun SettingsScreen(
             }
             SettingsSection.VIDEO -> {
                 ChoiceSettingRow(title = "默认解析模式") {
-                    SelectPillGroup {
-                        ParseMode.entries.forEach { mode ->
-                            SelectPill(
-                                label = parseModeLabel(mode),
-                                isSelected = preferences.lastParseMode == mode,
-                                onClick = { onLastParseMode(mode) },
-                            )
-                        }
-                    }
+                    AppleSegmentedControl(
+                        options = ParseMode.entries,
+                        selected = preferences.lastParseMode,
+                        onSelect = onLastParseMode,
+                        label = ::parseModeLabel,
+                    )
                 }
                 HairlineDivider()
                 SettingRow(title = "保留临时文件") {
@@ -359,19 +363,10 @@ fun SettingsScreen(
                 SettingRow(
                     title = "模型管理",
                     subtitle = if (providers.isEmpty()) "未配置服务商" else "已配置 " + providers.size + " 个服务商",
+                    onClick = onOpenModels,
+                    showChevron = onOpenModels != null,
                 ) {
-                    if (onOpenModels != null) {
-                        TextButton(
-                            onClick = onOpenModels,
-                            contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                        ) {
-                            Text(
-                                text = "管理",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    } else {
+                    if (onOpenModels == null) {
                         Text(
                             text = "未接入",
                             style = MaterialTheme.typography.labelLarge,
@@ -481,7 +476,13 @@ fun SettingsScreen(
                 }
             }
             SettingsSection.ABOUT -> {
-                SettingRow(title = "BiliMind " + appVersion.ifBlank { "—" })
+                SettingRow(title = "BiliMind") {
+                    Text(
+                        text = appVersion.ifBlank { "—" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textSecondary,
+                    )
+                }
             }
         }
     }
@@ -491,7 +492,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        TopBar(title = "设置", onBack = onBack)
+        TopBar(title = "", onBack = onBack, showDivider = false)
 
         if (expanded) {
             Row(
@@ -504,9 +505,15 @@ fun SettingsScreen(
                         .width(adaptive.sidebarWidth)
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Space.md, vertical = Space.md),
+                        .padding(horizontal = Space.md),
                     verticalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = extra.textPrimary,
+                        modifier = Modifier.padding(start = Space.sm, top = Space.sm, bottom = Space.md),
+                    )
                     SettingsSection.entries.forEach { section ->
                         val selected = section == selectedSection
                         Row(
@@ -515,7 +522,7 @@ fun SettingsScreen(
                                 .heightIn(min = adaptive.touchTarget)
                                 .clip(VariableCornerShape(Radius.md))
                                 .background(
-                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                     else Color.Transparent,
                                 )
                                 .clickable { selectedSectionName = section.name }
@@ -525,11 +532,11 @@ fun SettingsScreen(
                             Text(
                                 text = section.title,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else extra.textPrimary,
+                                color = if (selected) MaterialTheme.colorScheme.primary else extra.textPrimary,
                             )
                         }
                     }
+                    Spacer(Modifier.height(Space.xl))
                 }
 
                 Box(
@@ -549,11 +556,13 @@ fun SettingsScreen(
                         maxWidth = 760.dp,
                         modifier = Modifier.padding(bottom = Space.huge),
                     ) {
-                        errorBlock()
-                        SectionLabel(
+                        Text(
                             text = selectedSection.title,
-                            modifier = Modifier.padding(top = Space.md, bottom = Space.xs),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = extra.textPrimary,
+                            modifier = Modifier.padding(top = Space.lg, bottom = Space.md),
                         )
+                        errorBlock()
                         SettingsCard {
                             sectionContent(selectedSection)
                         }
@@ -568,11 +577,22 @@ fun SettingsScreen(
                     .verticalScroll(rememberScrollState()),
             ) {
                 ReadingColumn(modifier = Modifier.padding(bottom = Space.huge)) {
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = extra.textPrimary,
+                        modifier = Modifier.padding(top = Space.xs, bottom = Space.md),
+                    )
                     errorBlock()
                     SettingsSection.entries.forEach { section ->
                         SectionLabel(
                             text = section.title,
-                            modifier = Modifier.padding(top = Space.xl, bottom = Space.xs),
+                            modifier = Modifier.padding(
+                                start = adaptive.cardPadding,
+                                end = adaptive.cardPadding,
+                                top = Space.xl,
+                                bottom = Space.sm,
+                            ),
                         )
                         SettingsCard {
                             sectionContent(section)
@@ -609,14 +629,72 @@ fun SettingsScreen(
 /** iPad 设置风格的分组卡片：变曲率圆角、表面色、行内分隔线。 */
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(VariableCornerShape(Radius.lg))
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = Space.lg),
+            .padding(horizontal = adaptive.cardPadding),
         content = content,
     )
+}
+
+/**
+ * Apple 分段控件：浅色轨道 + 白色滑块，单选语义。
+ *
+ * 为什么不用一排药丸：外观、解析模式都是 2–3 个互斥档位，分段控件能一眼看出
+ * 「当前在哪一档」，也不需要在文字后面猜哪个是已选。
+ */
+@Composable
+private fun <T> AppleSegmentedControl(
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.sm))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(2.dp)
+            .selectableGroup(),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 36.dp)
+                        .clip(VariableCornerShape(Radius.xs))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) },
+                        )
+                        .padding(horizontal = Space.xs, vertical = Space.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label(option),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (isSelected) extra.textPrimary else extra.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
 }
 
 private enum class SettingsSection(val title: String) {
@@ -642,19 +720,34 @@ private fun SettingRow(
     subtitle: String? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    showChevron: Boolean = false,
     control: (@Composable () -> Unit)? = null,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = Space.md),
+            .heightIn(min = adaptive.listRowMinHeight)
+            .then(
+                if (onClick != null && enabled) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .alpha(if (enabled) 1f else 0.5f),
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = if (enabled) extra.textPrimary else extra.textTertiary,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -664,6 +757,15 @@ private fun SettingRow(
                     color = if (enabled) extra.textSecondary else extra.textTertiary,
                 )
             }
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(Space.xs))
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = extra.textTertiary,
+                modifier = Modifier.size(adaptive.icon),
+            )
         }
         if (control != null) {
             Spacer(Modifier.width(Space.md))
@@ -691,11 +793,11 @@ private fun ChoiceSettingRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = Space.md),
+            .padding(vertical = Space.sm),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             color = extra.textPrimary,
         )
         if (!subtitle.isNullOrBlank()) {
@@ -744,14 +846,14 @@ private fun SelectPill(
     val shape = VariableCornerShape(Radius.pill)
     Box(
         modifier = Modifier
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(
-                color = if (isSelected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                shape = shape,
-            )
-            .border(
-                width = 1.dp,
-                color = if (isSelected) accent.copy(alpha = 0.6f) else extra.hairline,
+                color = if (isSelected) {
+                    accent.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
                 shape = shape,
             )
             .clickable(role = Role.RadioButton, onClick = onClick)
@@ -789,9 +891,10 @@ private fun ModelDefaultOptions(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(VariableCornerShape(Radius.md))
+                .heightIn(min = 44.dp)
+                .clip(VariableCornerShape(Radius.sm))
                 .clickable(enabled = providers.isNotEmpty()) { expanded = !expanded }
-                .padding(vertical = Space.xs),
+                .padding(horizontal = Space.xs, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when {
@@ -813,25 +916,71 @@ private fun ModelDefaultOptions(
                 modifier = Modifier.weight(1f),
             )
             if (providers.isNotEmpty()) {
-                Text(
-                    text = if (expanded) "收起" else "展开",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Outlined.KeyboardArrowUp
+                    } else {
+                        Icons.Outlined.KeyboardArrowDown
+                    },
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(LocalAdaptiveSizes.current.icon),
                 )
             }
         }
         if (expanded && providers.isNotEmpty()) {
-            SelectPillGroup {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(VariableCornerShape(Radius.md))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(Space.xs),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 providers.forEach { provider ->
-                    SelectPill(
-                        label = providerLabel(provider) + provider.modelId.takeIf { it.isNotBlank() }
-                            ?.let { " · " + it }.orEmpty(),
-                        isSelected = provider.id == selectedId,
-                        onClick = {
-                            onSelect(provider.id)
-                            expanded = false
-                        },
-                    )
+                    val isSelected = provider.id == selectedId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clip(VariableCornerShape(Radius.sm))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                            )
+                            .clickable(role = Role.RadioButton) {
+                                onSelect(provider.id)
+                                expanded = false
+                            }
+                            .padding(horizontal = Space.md, vertical = Space.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = providerLabel(provider),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = extra.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (provider.modelId.isNotBlank()) {
+                                Text(
+                                    text = provider.modelId,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extra.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(LocalAdaptiveSizes.current.icon),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -878,7 +1027,7 @@ private fun CookieSettingRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "B站 Cookie",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = extra.textPrimary,
             )
             Spacer(Modifier.width(Space.sm))
@@ -902,6 +1051,7 @@ private fun CookieSettingRow(
                 )
             },
             singleLine = true,
+            shape = VariableCornerShape(Radius.sm),
             // 设置页可能被旁人看到或被录屏；Cookie 等价于登录凭据，绝不显示明文。
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

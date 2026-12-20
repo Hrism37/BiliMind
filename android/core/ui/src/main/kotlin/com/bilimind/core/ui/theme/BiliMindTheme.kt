@@ -56,9 +56,9 @@ val LocalBiliMindExtra = staticCompositionLocalOf {
         danger = Palette.Danger,
         biliPink = Palette.BiliPink,
         isAmoled = false,
-        successContainer = Color(0xFFEAF1FF),
-        warningContainer = Color(0xFFFDF3DC),
-        dangerContainer = Color(0xFFFBEAE8),
+        successContainer = Palette.MagnetContainerLight,
+        warningContainer = Color(0xFFFFF4D6),
+        dangerContainer = Color(0xFFFFE8E6),
         accentBright = Palette.MagnetBrightLight,
         surfaceMuted = Palette.SurfaceMuted,
     )
@@ -68,79 +68,84 @@ private val LightScheme = lightColorScheme(
     primary = Palette.MagnetLight,
     onPrimary = Color.White,
     primaryContainer = Palette.MagnetContainerLight,
-    onPrimaryContainer = Palette.MagnetLight,
+    onPrimaryContainer = Color(0xFF0051A8),
     secondary = Palette.MagnetBrightLight,
     onSecondary = Color.White,
-    secondaryContainer = Palette.MagnetContainerLight,
-    onSecondaryContainer = Palette.MagnetLight,
+    secondaryContainer = Palette.SurfaceMuted,
+    onSecondaryContainer = Palette.Ink,
     background = Palette.Paper,
     onBackground = Palette.Ink,
     surface = Palette.Surface,
     onSurface = Palette.Ink,
     surfaceVariant = Palette.SurfaceMuted,
     onSurfaceVariant = Palette.Slate,
-    outline = Palette.Hairline,
-    outlineVariant = Color(0xFFEDEFF2),
+    outline = Color(0xFFC6C6C8),
+    outlineVariant = Palette.SurfaceMuted,
+    surfaceTint = Color.Transparent,
     error = Palette.Danger,
     onError = Color.White,
+    errorContainer = Color(0xFFFFE8E6),
+    onErrorContainer = Palette.Danger,
 )
 
 private val DarkScheme = darkColorScheme(
     primary = Palette.MagnetDark,
-    onPrimary = Color(0xFF0B1B2E),
+    onPrimary = Color.White,
     primaryContainer = Palette.MagnetContainerDark,
     onPrimaryContainer = Palette.MagnetBrightDark,
-    secondary = Palette.SlateDark,
-    onSecondary = Color(0xFF101010),
-    secondaryContainer = Palette.MagnetContainerDark,
-    onSecondaryContainer = Palette.MagnetBrightDark,
+    secondary = Palette.MagnetBrightDark,
+    onSecondary = Color(0xFF001E33),
+    secondaryContainer = Palette.SurfaceMutedDark,
+    onSecondaryContainer = Palette.InkDark,
     background = Palette.PaperDark,
     onBackground = Palette.InkDark,
     surface = Palette.SurfaceDark,
     onSurface = Palette.InkDark,
     surfaceVariant = Palette.SurfaceMutedDark,
     onSurfaceVariant = Palette.SlateDark,
-    outline = Palette.HairlineDark,
-    outlineVariant = Color(0xFF1F232A),
+    outline = Color(0xFF48484A),
+    outlineVariant = Palette.HairlineDark,
     error = Palette.DangerDark,
-    onError = Color(0xFF3B0907),
+    onError = Color.White,
+    errorContainer = Color(0xFF3A1D1A),
+    onErrorContainer = Palette.DangerDark,
     surfaceTint = Color.Transparent,
 )
 
 private val AmoledDarkScheme = DarkScheme.copy(
     background = Palette.PureBlack,
     surface = Palette.SurfaceAmoled,
-    surfaceVariant = Color(0xFF141414),
+    surfaceVariant = Color(0xFF222224),
 )
 
 /** 变曲率圆角体系映射到 Material3 Shapes，替代普通圆弧圆角。 */
 private val BiliMindShapes: Shapes = BiliMindShapesFactory.create(
-    VariableCornerShape(6.dp),
     VariableCornerShape(8.dp),
-    VariableCornerShape(10.dp),
-    VariableCornerShape(14.dp),
+    VariableCornerShape(12.dp),
+    VariableCornerShape(16.dp),
     VariableCornerShape(18.dp),
+    VariableCornerShape(28.dp),
 )
 
 /**
- * 排版：标题收紧字距显克制；正文行高放宽保证长文可读。
+ * 排版：Apple HIG 式字号阶梯（大标题 34、标题 28/22/20、正文 17、脚注 13、说明 12），
+ * 标题收紧字距、正文行高放宽保证长文可读。
  * 不引入自定义字体文件以控制包体。
- * 等级取自 ui-ux-upgrade-plan §2.2：正文 17/28，标题按层级收紧行高。
  */
 private val BiliMindTypography = Typography(
-    displaySmall = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
-    headlineLarge = TextStyle(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
-    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
-    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 28.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
+    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
 /** 间距体系，避免各处 magic number。 */
@@ -160,11 +165,13 @@ object Space {
  * pill 仅为兼容旧调用保留名称，实际值同样收小，不再画成 999dp 胶囊。
  */
 object Radius {
-    val sm = 6.dp
-    val md = 10.dp
-    val lg = 14.dp
-    val xl = 18.dp
-    val pill = 8.dp
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 20.dp
+    val xxl = 28.dp
+    val pill = 10.dp
 }
 
 @Composable
@@ -195,8 +202,8 @@ fun BiliMindTheme(
         biliPink = Palette.BiliPink,
         isAmoled = dark && amoled,
         successContainer = if (dark) Palette.MagnetContainerDark else Palette.MagnetContainerLight,
-        warningContainer = if (dark) Color(0xFF33280F) else Color(0xFFFDF3DC),
-        dangerContainer = if (dark) Color(0xFF3A1816) else Color(0xFFFBEAE8),
+        warningContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF4D6),
+        dangerContainer = if (dark) Color(0xFF3A1D1A) else Color(0xFFFFE8E6),
         accentBright = if (dark) Palette.MagnetBrightDark else Palette.MagnetBrightLight,
         surfaceMuted = if (dark) Palette.SurfaceMutedDark else Palette.SurfaceMuted,
     )
