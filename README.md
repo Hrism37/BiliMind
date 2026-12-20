@@ -233,8 +233,11 @@ graph TD
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
 - release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
-- 最近一次成功的 assemble 产物：v0.2.1 commit `fd9e4c3`（run `50511744245`）：debug APK `bilimind-debug-fd9e4c3.apk`（24,282,635 字节，SHA-256 `85818b1c…`）、release APK `bilimind-release-0.2.1.apk`（2,619,787 字节，SHA-256 `44322fab…`，R8 + 资源压缩 + 项目密钥签名）。v0.2.2（versionCode 6）的构建结果待 GitHub Actions 跑完后更新。
-- v0.2.1 的 `unit-tests` 为 **success**：55 个测试套件、**747 个用例，0 失败 0 错误 0 跳过**；v0.2.2 新增思考流式与导出相关测试，结果待 CI 更新；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- 最近一次成功的 assemble 产物：commit `a9bd069`（run `50572123744`，v0.2.2）：
+  - debug APK `bilimind-debug-a9bd069.apk`，**24,331,728 字节**（SHA-256 `b16c125c…`），debug 签名、未混淆；
+  - release APK `bilimind-release-0.2.2.apk`，**2,636,055 字节**（SHA-256 `11ad92ff…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
+  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.2.2.md](docs/release-notes-v0.2.2.md)（历史版本见 `docs/release-notes-*.md`）。
+- `unit-tests` 最近一次运行（同 commit）为 **success**：55 个测试套件、**756 个用例，0 失败 0 错误 0 跳过**（v0.2.2 新增思考流式解析/转发测试，`MarkdownParserTest` 20 例）；逐模块统计见 [测试报告](docs/07-测试报告.md)。
 
 ### 4.3 安装说明
 

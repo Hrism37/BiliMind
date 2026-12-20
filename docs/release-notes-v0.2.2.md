@@ -14,8 +14,12 @@
 
 ## 2. 测试与构建
 
-- 构建与测试由 GitHub Actions 执行（本机不做大型编译）：见本版本 Actions 运行与 [测试报告](07-测试报告.md)。
-- 新增 JVM 单测覆盖：OpenAI 兼容 SSE 思考内容提取、思考与正文交错流式、仅思考报错；总结/对话引擎转发 `Reasoning`。
+- GitHub Actions run `50572123744`（commit `a9bd069`）：`assemble` **success**、`unit-tests` **success**；**55 个测试套件，756 个用例，0 失败 0 错误 0 跳过**。
+- 首次推送 run `50571675367`（commit `207b16d`）因 `DownloadListScreen.kt` 的 `downloadSummary` 可为空导致编译失败，修复后通过；新增 JVM 单测覆盖 OpenAI 兼容 SSE 思考内容提取、思考与正文交错流式、仅思考报错，总结/对话引擎转发 `Reasoning`，以及 `MarkdownParserTest` 20 例。
+- 产物：
+  - `bilimind-release-0.2.2.apk`：**2,636,055 字节**，versionName `0.2.2` / versionCode 6，SHA-256 `11ad92ffa4bb003f365ddbf7916211e7a8e636a6bec743b48042e2f2350be992`，`apksigner verify` 通过（项目 release 证书 `d764feed8b39ac5fa9de8c5809ded78fc5dc021e92606ed5d6c62e92699b4e9f`）。
+  - `bilimind-debug-a9bd069.apk`：**24,331,728 字节**，versionName `0.2.2-debug` / versionCode 6，SHA-256 `b16c125c021746bdf9ccc8fc1ba0236d59755af7bdeedee8da8ba94c53ed964d`。
+  - 均存档于 `/sdcard/DSH/BiliMind/release/`。
 
 ## 3. 验证状态（如实说明）
 
