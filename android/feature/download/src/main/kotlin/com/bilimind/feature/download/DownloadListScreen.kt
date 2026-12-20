@@ -104,7 +104,7 @@ fun DownloadScreen(
     val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
     val gutter = adaptive.screenGutter
-    val summary = downloadSummary(state.rows)
+    val summary = downloadSummary(state.rows).orEmpty()
 
     Column(
         modifier = modifier
