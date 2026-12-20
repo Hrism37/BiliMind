@@ -299,18 +299,45 @@ fun SummaryScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 SummaryUiState.Idle -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        EmptyState(
-                            title = "还没有总结",
-                            body = null,
-                            actionLabel = "生成总结",
-                            onAction = onGenerate,
-                        )
+                    if (transcript == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                title = "还没有总结",
+                                body = null,
+                                actionLabel = "生成总结",
+                                onAction = onGenerate,
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(top = Space.xxl),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            EmptyState(
+                                title = "还没有总结",
+                                body = null,
+                                actionLabel = "生成总结",
+                                onAction = onGenerate,
+                            )
+                            Spacer(Modifier.height(Space.lg))
+                            ReadingColumn(modifier = Modifier.fillMaxWidth()) {
+                                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
+                            }
+                        }
                     }
                 }
 
                 is SummaryUiState.Running -> {
-                    RunningContent(state = state, reasoning = reasoning, modifier = Modifier.fillMaxSize())
+                    RunningContent(
+                        state = state,
+                        reasoning = reasoning,
+                        transcript = transcript,
+                        videoTitle = videoTitle,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 is SummaryUiState.Streaming -> {
@@ -324,6 +351,10 @@ fun SummaryScreen(
                             }
                             SelectionContainer {
                                 MarkdownText(text = state.text)
+                            }
+                            if (transcript != null) {
+                                Spacer(Modifier.height(Space.xl))
+                                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
                             }
                         }
                     }
@@ -363,6 +394,10 @@ fun SummaryScreen(
                             } else {
                                 ErrorCallout(error = state.error, onRetry = onRetry)
                             }
+                            if (transcript != null) {
+                                Spacer(Modifier.height(Space.xl))
+                                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
+                            }
                         }
                     }
                 }
@@ -381,6 +416,8 @@ private fun RunningContent(
     state: SummaryUiState.Running,
     modifier: Modifier = Modifier,
     reasoning: String = "",
+    transcript: Transcript? = null,
+    videoTitle: String = "",
 ) {
     val extra = LocalBiliMindExtra.current
     val fraction = state.fraction.coerceIn(0f, 1f)
@@ -412,6 +449,10 @@ private fun RunningContent(
             if (reasoning.isNotEmpty()) {
                 Spacer(Modifier.height(Space.xl))
                 ThinkingProcess(reasoning = reasoning, streaming = true)
+            }
+            if (transcript != null) {
+                Spacer(Modifier.height(Space.xl))
+                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
             }
         }
     }
