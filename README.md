@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.2.2，2026-12-20）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，测试与产物信息见本版本 [发布说明](docs/release-notes-v0.2.2.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.2.2 变更**：① Apple 风格 UI 换新：黑白灰 + 科技蓝、更大页面标题、分组卡片与更清晰的间距层级，设置页/模型页在宽屏下双栏布局，模型编辑页可展开/收起的「选择模型」列表（常见 + 已配置 ID 可点选填入）；② 修复 DeepSeek 思考模式流式输出：解析 `delta.reasoning_content`/`reasoning` 并以独立 `Reasoning` 事件流式展示可折叠的「思考过程」，与正文分开、不混入正文；仅返回思考无正文时给出明确错误；③ 总结页新增「查看转写稿」与 TXT/DOCX 导出（仅转文字 / AI 总结完成后都能直接拿到可编辑转写稿），转写页顶栏也提供导出入口；④ 剪贴板/悬浮窗链接确认弹窗统一为左「否」右「是」+ 底部「仅转文本」。v0.2.1 已包含新图标、Apple 式自适应与变曲率圆角、对话 Markdown、页内续聊、移除本地 SenseVoice ASR、WorkBuddy 模型自动同步；v0.2.0 已修复音频提取 35% 卡死、流式中断、直链解析、后台前台服务、通知、Shizuku 保活、TXT/DOCX 导出、清空历史、下载并发 32、完成通知自动续接总结等（详见各版本 [发布说明](docs/release-notes-v0.2.1.md)、[v0.2.0 发布说明](docs/release-notes-v0.2.0.md)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / RAG 对话 → 阅读导出）已装配。**仍有的缺口**：下载页不能新建任务、全套链路未在真机验证；请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.2.3，2026-12-20）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，测试与产物信息见本版本 [发布说明](docs/release-notes-v0.2.3.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.2.3 变更**：修复「仅转文字」进入 AI 总结页时处于「还没有总结」空态而看不到转写稿导出的问题——只要存在转写稿，总结页的空态、生成中、流式输出与失败态都会显示「转写稿」卡片（查看全文 / 导出 TXT / 导出 DOCX）。**v0.2.2 变更**：Apple 风格 UI 换新、DeepSeek 思考模式流式展示、总结页转写稿与 TXT/DOCX 导出、剪贴板/悬浮窗确认弹窗左「否」右「是」+ 底部「仅转文本」。v0.2.1 已包含新图标、变曲率圆角、对话 Markdown、页内续聊、移除本地 SenseVoice ASR、WorkBuddy 模型自动同步；v0.2.0 已修复音频提取 35% 卡死、流式中断、直链解析、后台前台服务、通知、Shizuku 保活、清空历史、下载并发 32、完成通知自动续接总结等（详见各版本 [发布说明](docs/release-notes-v0.2.2.md)、[v0.2.1 发布说明](docs/release-notes-v0.2.1.md)、[v0.2.0 发布说明](docs/release-notes-v0.2.0.md)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / RAG 对话 → 阅读导出）已装配。**仍有的缺口**：下载页不能新建任务、全套链路未在真机验证；请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
 
 ---
 
@@ -193,7 +193,7 @@ graph TD
 | Android Gradle Plugin | 8.13.2 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | JVM 目标 | 17（`sourceCompatibility` / `targetCompatibility` / `jvmTarget`） |
-| 应用版本 | `versionName = "0.2.2"`，`versionCode = 6`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
+| 应用版本 | `versionName = "0.2.3"`，`versionCode = 7`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
 | Jetpack Compose BOM | 2026.02.00（ui / foundation / material3 / icons） |
 | Navigation Compose | 2.9.5 |
 | Lifecycle | 2.10.0 |
@@ -233,10 +233,10 @@ graph TD
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
 - release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
-- 最近一次成功的 assemble 产物：commit `a9bd069`（run `50572123744`，v0.2.2）：
-  - debug APK `bilimind-debug-a9bd069.apk`，**24,331,728 字节**（SHA-256 `b16c125c…`），debug 签名、未混淆；
-  - release APK `bilimind-release-0.2.2.apk`，**2,636,055 字节**（SHA-256 `11ad92ff…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
-  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.2.2.md](docs/release-notes-v0.2.2.md)（历史版本见 `docs/release-notes-*.md`）。
+- 最近一次成功的 assemble 产物：推送提交 `6df768d`（本地 `633c07a`，run `50573677763`，v0.2.3）：
+  - debug APK `bilimind-debug-6df768d.apk`，**24,331,732 字节**（SHA-256 `a331207d…`），debug 签名、未混淆；
+  - release APK `bilimind-release-0.2.3.apk`，**2,636,059 字节**（SHA-256 `0be58f3b…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
+  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.2.3.md](docs/release-notes-v0.2.3.md)（历史版本见 `docs/release-notes-*.md`）。
 - `unit-tests` 最近一次运行（同 commit）为 **success**：55 个测试套件、**756 个用例，0 失败 0 错误 0 跳过**（v0.2.2 新增思考流式解析/转发测试，`MarkdownParserTest` 20 例）；逐模块统计见 [测试报告](docs/07-测试报告.md)。
 
 ### 4.3 安装说明
@@ -245,12 +245,12 @@ graph TD
 # debug（包名 com.bilimind.app.debug，可与 release 并存）
 adb install -r bilimind-debug.apk
 # release（包名 com.bilimind.app，R8 混淆 + 资源压缩 + 项目密钥签名）
-adb install -r bilimind-release-0.2.2.apk
+adb install -r bilimind-release-0.2.3.apk
 ```
 
-- **release APK**：包名 `com.bilimind.app`，versionName `0.2.2`（versionCode 6），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
+- **release APK**：包名 `com.bilimind.app`，versionName `0.2.3`（versionCode 7），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x / v0.2.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
 - **debug APK**：包名 `com.bilimind.app.debug`（追加 `.debug` 后缀），debug 签名、未混淆、未压缩资源，仅用于测试与演示，**不可用于正式发布**。
-- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.2.2 发布说明](docs/release-notes-v0.2.2.md)。
+- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.2.3 发布说明](docs/release-notes-v0.2.3.md)。
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；**不申请存储权限**（应用私有目录 + 系统分享导出）。
 
 ---
