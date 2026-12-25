@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -628,7 +629,7 @@ fun BiliMindRoot(
 @Composable
 private fun BiliBottomBar(
     tabs: List<BottomTab>,
-    currentRoute: String,
+    currentRoute: String?,
     onSelect: (BottomTab) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
@@ -678,7 +679,7 @@ private fun BiliBottomBar(
 @Composable
 private fun BiliNavigationRail(
     tabs: List<BottomTab>,
-    currentRoute: String,
+    currentRoute: String?,
     onSelect: (BottomTab) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
@@ -698,7 +699,7 @@ private fun BiliNavigationRail(
                     modifier = Modifier
                         .width(72.dp)
                         .clip(VariableCornerShape(Radius.md))
-                        .background(if (selected) extra.accentSoft else Color.Transparent)
+                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .clickable { onSelect(tab) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
