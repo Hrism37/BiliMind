@@ -12,9 +12,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -24,7 +24,7 @@ import androidx.core.view.WindowCompat
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** 语义扩展色，Material3 配色之外的业务色。 */
+/** 语义扩展色，Material3 配色之外的业务色。新增字段必须带默认值以保持兼容。 */
 data class BiliMindExtraColors(
     val hairline: Color,
     val textPrimary: Color,
@@ -35,14 +35,14 @@ data class BiliMindExtraColors(
     val danger: Color,
     val biliPink: Color,
     val isAmoled: Boolean,
-    // 语义色容器底色（StatusPill / ErrorCallout 等使用）。
-    // 追加在末尾并带默认值，保证既有 9 参数构造/调用方不破坏。
     val successContainer: Color = Color.Transparent,
     val warningContainer: Color = Color.Transparent,
     val dangerContainer: Color = Color.Transparent,
-    // 科技蓝浅调 / 次级容器，追加在末尾保持旧构造兼容。
     val accentBright: Color = Color(0xFF3D7EFF),
     val surfaceMuted: Color = Color(0xFFF0F3F7),
+    val surfaceElevated: Color = Color.Unspecified,
+    val surfacePressed: Color = Color.Unspecified,
+    val onAccent: Color = Color.White,
 )
 
 val LocalBiliMindExtra = staticCompositionLocalOf {
@@ -56,66 +56,68 @@ val LocalBiliMindExtra = staticCompositionLocalOf {
         danger = Palette.Danger,
         biliPink = Palette.BiliPink,
         isAmoled = false,
-        successContainer = Palette.MagnetContainerLight,
-        warningContainer = Color(0xFFFFF4D6),
-        dangerContainer = Color(0xFFFFE8E6),
+        successContainer = Palette.SuccessContainer,
+        warningContainer = Palette.WarningContainer,
+        dangerContainer = Palette.DangerContainer,
         accentBright = Palette.MagnetBrightLight,
         surfaceMuted = Palette.SurfaceMuted,
+        surfaceElevated = Palette.SurfaceElevated,
+        surfacePressed = Palette.SurfacePressed,
     )
 }
 
 private val LightScheme = lightColorScheme(
-    primary = Palette.MagnetLight,
+    primary = Palette.AccentLight,
     onPrimary = Color.White,
-    primaryContainer = Palette.MagnetContainerLight,
-    onPrimaryContainer = Color(0xFF0051A8),
-    secondary = Palette.MagnetBrightLight,
+    primaryContainer = Palette.AccentContainerLight,
+    onPrimaryContainer = Palette.AccentLight,
+    secondary = Palette.AccentLight,
     onSecondary = Color.White,
-    secondaryContainer = Palette.SurfaceMuted,
+    secondaryContainer = Palette.SurfacePressed,
     onSecondaryContainer = Palette.Ink,
     background = Palette.Paper,
     onBackground = Palette.Ink,
     surface = Palette.Surface,
     onSurface = Palette.Ink,
-    surfaceVariant = Palette.SurfaceMuted,
+    surfaceVariant = Palette.SurfacePressed,
     onSurfaceVariant = Palette.Slate,
-    outline = Color(0xFFC6C6C8),
-    outlineVariant = Palette.SurfaceMuted,
+    outline = Palette.Hairline,
+    outlineVariant = Palette.Hairline,
     surfaceTint = Color.Transparent,
     error = Palette.Danger,
     onError = Color.White,
-    errorContainer = Color(0xFFFFE8E6),
+    errorContainer = Palette.DangerContainer,
     onErrorContainer = Palette.Danger,
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Palette.MagnetDark,
+    primary = Palette.AccentDark,
     onPrimary = Color.White,
-    primaryContainer = Palette.MagnetContainerDark,
-    onPrimaryContainer = Palette.MagnetBrightDark,
-    secondary = Palette.MagnetBrightDark,
-    onSecondary = Color(0xFF001E33),
-    secondaryContainer = Palette.SurfaceMutedDark,
+    primaryContainer = Palette.AccentContainerDark,
+    onPrimaryContainer = Palette.AccentDark,
+    secondary = Palette.AccentDark,
+    onSecondary = Color.White,
+    secondaryContainer = Palette.SurfacePressedDark,
     onSecondaryContainer = Palette.InkDark,
     background = Palette.PaperDark,
     onBackground = Palette.InkDark,
     surface = Palette.SurfaceDark,
     onSurface = Palette.InkDark,
-    surfaceVariant = Palette.SurfaceMutedDark,
+    surfaceVariant = Palette.SurfacePressedDark,
     onSurfaceVariant = Palette.SlateDark,
-    outline = Color(0xFF48484A),
+    outline = Palette.HairlineDark,
     outlineVariant = Palette.HairlineDark,
-    error = Palette.DangerDark,
-    onError = Color.White,
-    errorContainer = Color(0xFF3A1D1A),
-    onErrorContainer = Palette.DangerDark,
     surfaceTint = Color.Transparent,
+    error = Palette.DangerDark,
+    onError = Color(0xFF1C0505),
+    errorContainer = Palette.DangerContainerDark,
+    onErrorContainer = Palette.DangerDark,
 )
 
 private val AmoledDarkScheme = DarkScheme.copy(
     background = Palette.PureBlack,
     surface = Palette.SurfaceAmoled,
-    surfaceVariant = Color(0xFF222224),
+    surfaceVariant = Palette.SurfacePressedDark,
 )
 
 /** 变曲率圆角体系映射到 Material3 Shapes，替代普通圆弧圆角。 */
@@ -123,32 +125,31 @@ private val BiliMindShapes: Shapes = BiliMindShapesFactory.create(
     VariableCornerShape(8.dp),
     VariableCornerShape(12.dp),
     VariableCornerShape(16.dp),
-    VariableCornerShape(18.dp),
+    VariableCornerShape(20.dp),
     VariableCornerShape(28.dp),
 )
 
 /**
- * 排版：Apple HIG 式字号阶梯（大标题 34、标题 28/22/20、正文 17、脚注 13、说明 12），
- * 标题收紧字距、正文行高放宽保证长文可读。
- * 不引入自定义字体文件以控制包体。
+ * 排版阶梯：Display 32、Title 24/20、Headline 17、Body 15、Callout 13、Caption 12。
+ * 行高与字重克制，不引入自定义字体文件。
  */
 private val BiliMindTypography = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    displaySmall = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
     bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
+    labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
     labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
-/** 间距体系，避免各处 magic number。 */
+/** 间距体系（4dp 基准），避免各处 magic number。 */
 object Space {
     val xs = 4.dp
     val sm = 8.dp
@@ -160,9 +161,8 @@ object Space {
 }
 
 /**
- * 圆角体系：偏好「更方」的 Apple 式克制圆角（变曲率，但不做胶囊）。
- * 按钮/标签/卡片统一走 [VariableCornerShape] 或 Material3 Shapes。
- * pill 仅为兼容旧调用保留名称，实际值同样收小，不再画成 999dp 胶囊。
+ * 圆角体系：Apple 式克制的变曲率圆角。
+ * 控制 12dp、卡片/分组 20dp、弹窗/面板 28dp；不把所有组件做成胶囊。
  */
 object Radius {
     val xs = 4.dp
@@ -201,11 +201,17 @@ fun BiliMindTheme(
         danger = if (dark) Palette.DangerDark else Palette.Danger,
         biliPink = Palette.BiliPink,
         isAmoled = dark && amoled,
-        successContainer = if (dark) Palette.MagnetContainerDark else Palette.MagnetContainerLight,
-        warningContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF4D6),
-        dangerContainer = if (dark) Color(0xFF3A1D1A) else Color(0xFFFFE8E6),
-        accentBright = if (dark) Palette.MagnetBrightDark else Palette.MagnetBrightLight,
+        successContainer = if (dark) Palette.SuccessContainerDark else Palette.SuccessContainer,
+        warningContainer = if (dark) Palette.WarningContainerDark else Palette.WarningContainer,
+        dangerContainer = if (dark) Palette.DangerContainerDark else Palette.DangerContainer,
+        accentBright = if (dark) Palette.AccentDark else Palette.AccentLight,
         surfaceMuted = if (dark) Palette.SurfaceMutedDark else Palette.SurfaceMuted,
+        surfaceElevated = when {
+            dark && amoled -> Palette.SurfaceAmoledElevated
+            dark -> Palette.SurfaceElevatedDark
+            else -> Palette.SurfaceElevated
+        },
+        surfacePressed = if (dark) Palette.SurfacePressedDark else Palette.SurfacePressed,
     )
 
     val view = LocalView.current
@@ -217,23 +223,11 @@ fun BiliMindTheme(
         }
     }
 
+    // 依据当前窗口宽度判定大小类（折叠屏/分屏/横竖屏切换都会触发重组）。
     val configuration = LocalConfiguration.current
-    val screenWidth = configuration.screenWidthDp
-    val smallestWidth = configuration.smallestScreenWidthDp
-    val tabletLike = smallestWidth >= 600
-    val widthClass = when {
-        // 手机横屏仍是手机：不因为 screenWidthDp 变大就放大整套字号。
-        !tabletLike && screenWidth < 1200 -> WindowWidthClass.COMPACT
-        screenWidth >= 1200 -> WindowWidthClass.LARGE
-        screenWidth >= Layout.expandedBreakpointDp -> WindowWidthClass.EXPANDED
-        screenWidth >= 600 -> WindowWidthClass.MEDIUM
-        else -> WindowWidthClass.COMPACT
-    }
-    val adaptive = AdaptiveSizes(
-        widthClass = widthClass,
-    )
+    val widthClass = WindowWidthClass.fromWidthDp(configuration.screenWidthDp)
+    val adaptive = AdaptiveSizes(widthClass = widthClass)
     val density = LocalDensity.current
-    // 大屏按窗口档位放大字号；保留系统字号设置（无障碍放大）作为乘数。
     val scaledDensity = Density(
         density = density.density,
         fontScale = density.fontScale * adaptive.fontScale,

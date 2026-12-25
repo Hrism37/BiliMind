@@ -3,54 +3,72 @@ package com.bilimind.core.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * BiliMind 调色板（Apple 分组式黑白灰 + 系统科技蓝）。
+ * BiliMind 调色板 · Apple 克制 × 硬核工具（黑白灰 + 科技蓝）。
  *
- * 浅色：#F2F2F7 分组背景、#FFFFFF 卡片、#C6C6C8/#E5E5EA 分隔、#6C6C70 次要文字、
- * #1C1C1E 正文、#007AFF 主色（systemBlue）、#E8F2FF 浅蓝容器。
- * 深色：#000000 背景、#1C1C1E 卡片、#2C2C2E 抬升表面、#38383A/#48484A 分隔、
- * #AEAEB2 次要文字、#F2F2F7 正文、#0A84FF 主色（dark systemBlue）、#64D2FF 亮蓝点缀。
- * 蓝色只用于主操作、选中与链接；成功态沿用科技蓝，不引入绿色调。
+ * 亮色：分组背景 #F5F5F7、卡片 #FFFFFF、分隔 #E5E5EA、正文 #111113、次级 #5C5C63、
+ * 科技蓝 #0A6CFF；暗色：背景 #0B0B0D、卡片 #161618、抬升 #1F1F23、分隔 #2C2C30、
+ * 正文 #F5F5F7、次级 #A1A1AA、科技蓝 #3B8CFF。AMOLED 时背景纯黑。
+ * 蓝色只用于主操作、选中与链接；成功/警告/危险只做语义状态色。
  */
 internal object Palette {
 
-    // 中性骨架 —— 浅色
-    val Ink = Color(0xFF1C1C1E)          // 正文
-    val Slate = Color(0xFF6C6C70)        // 次级文字（保证 4.5:1 对比度）
-    val Mist = Color(0xFFAEAEB2)         // 占位/三级
-    val Hairline = Color(0xFFD1D1D6)     // 分隔线
-    val Paper = Color(0xFFF2F2F7)        // 分组页面底色
-    val Surface = Color(0xFFFFFFFF)      // 卡片
-    val SurfaceMuted = Color(0xFFE5E5EA) // 次级容器 / 搜索框 / 分段底
+    // ---- 中性色 · 亮色 ----
+    val Ink = Color(0xFF111113)
+    val Slate = Color(0xFF5C5C63)
+    val Mist = Color(0xFF86868B)
+    val Hairline = Color(0xFFE5E5EA)
+    val Paper = Color(0xFFF5F5F7)
+    val Surface = Color(0xFFFFFFFF)
+    val SurfaceElevated = Color(0xFFFFFFFF)
+    val SurfacePressed = Color(0xFFECECEF)
+    val SurfaceMuted = Color(0xFFECECEF)
 
-    // 中性骨架 —— 深色
-    val InkDark = Color(0xFFF2F2F7)
-    val SlateDark = Color(0xFFAEAEB2)
-    val MistDark = Color(0xFF6C6C70)
-    val HairlineDark = Color(0xFF38383A)
-    val PaperDark = Color(0xFF000000)
-    val SurfaceDark = Color(0xFF1C1C1E)
-    val SurfaceMutedDark = Color(0xFF2C2C2E)
+    // ---- 中性色 · 暗色 ----
+    val InkDark = Color(0xFFF5F5F7)
+    val SlateDark = Color(0xFFA1A1AA)
+    val MistDark = Color(0xFF6E6E76)
+    val HairlineDark = Color(0xFF2C2C30)
+    val PaperDark = Color(0xFF0B0B0D)
+    val SurfaceDark = Color(0xFF161618)
+    val SurfaceElevatedDark = Color(0xFF1F1F23)
+    val SurfacePressedDark = Color(0xFF2A2A2F)
+    val SurfaceMutedDark = Color(0xFF2A2A2F)
 
-    // AMOLED
+    // ---- AMOLED ----
     val PureBlack = Color(0xFF000000)
-    val SurfaceAmoled = Color(0xFF151517)
+    val SurfaceAmoled = Color(0xFF121214)
+    val SurfaceAmoledElevated = Color(0xFF1A1A1D)
 
-    // 科技蓝（主强调）
-    val MagnetLight = Color(0xFF007AFF)
-    val MagnetDark = Color(0xFF0A84FF)
-    val MagnetContainerLight = Color(0xFFE8F2FF)
-    val MagnetContainerDark = Color(0xFF12304F)
-    val MagnetBrightLight = Color(0xFF007AFF)
-    val MagnetBrightDark = Color(0xFF64D2FF)
+    // ---- 科技蓝 ----
+    val AccentLight = Color(0xFF0A6CFF)
+    val AccentDark = Color(0xFF3B8CFF)
+    val AccentContainerLight = Color(0xFFE6F0FF)
+    val AccentContainerDark = Color(0xFF162B45)
+    val AccentContainerAmoled = Color(0xFF13243A)
 
-    // 语义色 —— 克制使用，仅状态。成功态也走蓝色系，避免出现绿色调。
-    val Success = Color(0xFF007AFF)
-    val SuccessDark = Color(0xFF0A84FF)
-    val Warning = Color(0xFF9A6700)
-    val WarningDark = Color(0xFFFFD60A)
-    val Danger = Color(0xFFD70015)
-    val DangerDark = Color(0xFFFF453A)
+    // 保留旧成员名，避免主题/旧组件编译中断。
+    val MagnetLight = AccentLight
+    val MagnetDark = AccentDark
+    val MagnetContainerLight = AccentContainerLight
+    val MagnetContainerDark = AccentContainerDark
+    val MagnetBrightLight = AccentLight
+    val MagnetBrightDark = AccentDark
 
-    // B站标识色，仅用于「来源标记」，不做主题色
+    // ---- 语义状态色 ----
+    val Success = Color(0xFF1F9D55)
+    val SuccessDark = Color(0xFF3DD68C)
+    val Warning = Color(0xFFB86E00)
+    val WarningDark = Color(0xFFF5A524)
+    val Danger = Color(0xFFD92D20)
+    val DangerDark = Color(0xFFFF6961)
+
+    val SuccessContainer = Color(0xFFEAF7F0)
+    val SuccessContainerDark = Color(0xFF13271E)
+    val WarningContainer = Color(0xFFFFF4E5)
+    val WarningContainerDark = Color(0xFF33270F)
+    val DangerContainer = Color(0xFFFDECEC)
+    val DangerContainerDark = Color(0xFF35181A)
+
+    // B站标识色，仅用于「来源标记」，不做主题色。
     val BiliPink = Color(0xFFFB7299)
 }
