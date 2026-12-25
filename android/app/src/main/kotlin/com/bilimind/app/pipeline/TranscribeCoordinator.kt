@@ -4,6 +4,7 @@ import com.bilimind.core.common.dispatch.AppDispatchers
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
 import com.bilimind.core.common.log.AppLogger
+import com.bilimind.core.common.media.LocalMediaImporter
 import com.bilimind.core.common.model.DownloadSpec
 import com.bilimind.core.common.model.DownloadState
 import com.bilimind.core.common.model.DownloadTaskView
@@ -114,9 +115,44 @@ class TranscribeCoordinator(
      * 直链音频地址的恢复能力缺省（普通 B 站视频不受影响）。
      */
     private val videoRepository: VideoRepository? = null,
+    /**
+     * 本地导入的音频文件解析器（`:app` 注入 `data:media` 的实现）。
+     *
+     * 本地 `bvid="local_..."` 的原始文件记录在 `VideoInfo.desc` 的
+     * `local://imports/<文件名>` 里，由它解析成 imports 目录内的现存文件；
+     * 文件缺失时报明确错误，让用户重新导入。可选依赖：不注入时本地任务会报缺失。
+     */
+    private val localMediaImporter: LocalMediaImporter? = null,
 ) {
 
     fun prepare(bvid: String, partId: Long): Flow<PrepareEvent> = flow {
+        val isLocal = LocalMediaImporter.isLocalBvid(bvid)
+        val sourceAudioFile: File
+        var downloadedAudioFile: File? = null
+        val outDir: File
+
+        if (isLocal) {
+            // 本地导入的音频：没有字幕/网络下载阶段，直接读取私有 imports 文件进入转写。
+            emit(PrepareEvent.Stage(PrepareStage.DOWNLOADING_AUDIO, 0.10f, "正在读取本地音频"))
+            val video = runCatching { videoRepository?.getVideo(bvid) }.getOrNull()
+            val desc = video?.desc?.trim().orEmpty()
+            val localFile = localMediaImporter?.resolveFile(desc)
+            if (localFile == null) {
+                emit(
+                    PrepareEvent.Failed(
+                        AppError(
+                            code = ErrorCode.AUDIO_EXTRACT_FAILED,
+                            message = "本地音频文件不存在，请重新导入",
+                            detail = "local_media_missing bvid=$bvid",
+                            retryable = false,
+                        ),
+                    ),
+                )
+                return@flow
+            }
+            sourceAudioFile = localFile
+            outDir = File(cacheDir, "asr-$bvid-$partId").apply { mkdirs() }
+        } else {
         emit(PrepareEvent.Stage(PrepareStage.SUBTITLE, 0.02f, "正在检查视频是否有可用字幕"))
 
         // --- 1. B 站字幕优先（人工字幕优先于 AI 字幕，语言优先中文）----------------
@@ -187,11 +223,14 @@ class TranscribeCoordinator(
             emit(PrepareEvent.Failed(downloaded.error))
             return@flow
         }
+        downloadedAudioFile = audioFile
+        sourceAudioFile = audioFile
+        outDir = File(cacheDir, "asr-$bvid-$partId").apply { mkdirs() }
+        }
 
         // --- 3. 跑云端转写管线 ------------------------------------------------------
         // 本地 SenseVoice 已移除，当前唯一可用的 ASR 是 DeepSeek 云端（110s 分块 + 2s 重叠）。
         // 不再按偏好里的本地 provider 分叉，也不存在本地失败后的自动回退。
-        val outDir = File(cacheDir, "asr-$bvid-$partId").apply { mkdirs() }
         val providerId = TranscribePipeline.PROVIDER_ID_DEEPSEEK
 
         var done = false
@@ -211,7 +250,7 @@ class TranscribeCoordinator(
                 TranscribeRequest(
                     bvid = bvid,
                     partId = partId,
-                    videoPath = audioFile.absolutePath,
+                    videoPath = sourceAudioFile.absolutePath,
                     outDir = outDir.absolutePath,
                     asrProviderId = providerId,
                     chunkTargetMs = 110_000L,
@@ -267,10 +306,10 @@ class TranscribeCoordinator(
             // downloadAudioWithEngine 会直接复用缓存而不必重新下载；若这里立刻删除，
             // 用户会看到「下载已完成但转写/解析用不了」，且每次重试都要重新拉 30MB。
             // 音频放在应用缓存目录，系统会在空间紧张时回收。
-            if (done && !preferences.current().keepTempFiles) {
+            if (!isLocal && done && !preferences.current().keepTempFiles) {
                 // 用户没开「保留临时文件」：转写稿才是产物，原始音频删掉省空间；
                 // 同时清掉下载页里对应的音频任务行，避免留下指向已删除文件的「已完成」条目。
-                audioFile.delete()
+                downloadedAudioFile?.delete()
                 withContext(NonCancellable) {
                     runCatching { downloadEngine.cancel(audioTaskId(bvid, partId)) }
                 }

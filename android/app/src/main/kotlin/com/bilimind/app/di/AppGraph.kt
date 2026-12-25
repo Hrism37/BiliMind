@@ -7,6 +7,7 @@ import com.bilimind.core.common.dispatch.AppDispatchers
 import com.bilimind.core.common.dispatch.DefaultAppDispatchers
 import com.bilimind.core.common.history.HistoryCleaner
 import com.bilimind.core.common.log.AppLogger
+import com.bilimind.core.common.media.LocalMediaImporter
 import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.model.ProviderKind
 import com.bilimind.core.common.repo.AudioExtractor
@@ -53,6 +54,7 @@ import com.bilimind.data.llm.summarize.VideoSummarizerImpl
 import com.bilimind.data.asr.AsrConfig
 import com.bilimind.data.asr.AsrProviderFactory
 import com.bilimind.data.media.AudioExtractorImpl
+import com.bilimind.data.media.local.LocalMediaImporterImpl
 import com.bilimind.data.download.DownloadEngine
 import com.bilimind.data.parser.BiliParser
 import com.bilimind.data.parser.BiliParserImpl
@@ -249,6 +251,16 @@ class AppGraph(context: Context) {
      */
     val audioExtractor: AudioExtractor by lazy {
         AudioExtractorImpl(dispatchers)
+    }
+
+    /**
+     * 本地音频导入器（SAF 选中的音频复制到应用私有 imports 目录）。
+     *
+     * 与 [transcribeCoordinator] 共用：导入生成 `local_` VideoInfo，协调器按
+     * VideoInfo.desc 里的 `local://imports/<文件名>` 解析己方私有文件后转写。
+     */
+    val localMediaImporter: LocalMediaImporter by lazy {
+        LocalMediaImporterImpl(File(appContext.filesDir, "imports"), dispatchers)
     }
 
     /** WorkBuddy 传输层。共享全局连接池（`HttpClientFactory.generic`）。 */
@@ -457,6 +469,7 @@ class AppGraph(context: Context) {
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
             },
             videoRepository = videoRepository,
+            localMediaImporter = localMediaImporter,
         )
     }
 
