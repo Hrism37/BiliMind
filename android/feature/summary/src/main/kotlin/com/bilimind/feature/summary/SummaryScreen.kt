@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -71,6 +73,8 @@ import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
 import com.bilimind.core.ui.theme.VariableCornerShape
+import com.bilimind.feature.chat.ChatPanel
+import com.bilimind.feature.chat.ChatViewModel
 import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -897,7 +901,7 @@ private fun TranscriptDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .widthInMax(560.dp)
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .clip(VariableCornerShape(Radius.xxl))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
