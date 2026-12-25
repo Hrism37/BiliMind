@@ -2,7 +2,7 @@
 
 - **发布日期**：2026-12-25
 - **版本**：`0.3.0` ／ `0.3.0-debug`（versionCode 8）；**minSdk 26（Android 8.0+）**，targetSdk / compileSdk 36
-- **构建**：GitHub Actions `build` 工作流（推送 main 自动触发），结果待本轮 CI 完成后补充。
+- **构建**：GitHub Actions `build` 工作流 run `51806209774`（远端提交 `94cb4d5`），`unit-tests` 与 `assemble` 均 **success**。
 
 ## 1. 变更概览
 
@@ -20,8 +20,12 @@
 - **保留能力**：音频分块并发下载与断点续传（默认并发 32）、音频提取进度/超时（修复 35% 卡死）、后台前台服务与实时通知、Shizuku 保活、完成后通知与 1 分钟内未回前台（含小窗）自动结束进程、完成自动续接总结、清空历史（转写稿/总结/对话）、仅转文字完成可导出 TXT/DOCX、直链音视频解析、B站 Cookie/WorkBuddy 账号与模型同步、对话 Markdown、总结页内联续聊（不跳新界面）、快捷磁贴悬浮窗。
 
 ## 2. 测试与构建
-- 待本轮 GitHub Actions `build` 完成补充：run 编号、`unit-tests` 套件/用例数、`assemble` 结果与产物 SHA-256。
+- GitHub Actions run `51806209774`：`unit-tests` **success**（56 个测试套件，760 个用例，0 失败 0 错误 0 跳过）；`assemble` **success**（`assembleDebug assembleRelease`）。
+- 产物（已归档 `/sdcard/DSH/BiliMind/release/`）：
+  - `bilimind-release-0.3.0.apk`：**2,616,291 字节**，versionName `0.3.0` / versionCode 8，SHA-256 `f6f95cf855728f139dfaef9eab770fe0a18d2a21dd862e02d3c75c7aacffea14`，`apksigner verify` 通过（证书 SHA-256 `d764feed8b39ac5fa9de8c5809ded78fc5dc021e92606ed5d6c62e92699b4e9f`）。
+  - `bilimind-debug-94cb4d5.apk`：**24,397,268 字节**，versionName `0.3.0-debug` / versionCode 8，SHA-256 `771bb52817795cac45100b4fdb5df60cbc7abfc01f18a8b320b32ae94843e689`。
 - 上一基线：v0.2.3（run 50573677763，55 套件 756 用例通过）。
+- 本轮修复过的编译问题：SummaryScreen 补齐 `ChatPanel/ChatViewModel` 与布局扩展导入、修正 `widthIn`；BiliMindRoot 补齐 `Box`、`currentRoute: String?`、`primaryContainer` 选中底色。
 
 ## 3. 验证状态
 - 本轮改动由 CI 编译与 JVM 单测验证；真机逐页走查（荣耀平板 GT Pro 13 寸横竖屏/分屏、手机、200% 字体、亮/暗/AMOLED、MP3 导入端到端、流式输出、后台/通知/导出）待完成，不在本文档中声称已验证。
