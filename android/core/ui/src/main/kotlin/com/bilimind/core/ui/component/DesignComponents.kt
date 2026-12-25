@@ -380,70 +380,14 @@ fun TopBar(
     showDivider: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val extra = LocalBiliMindExtra.current
-    val adaptive = LocalAdaptiveSizes.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = adaptive.topBarHeight),
-        ) {
-            Row(
-                modifier = Modifier.matchParentSize().padding(horizontal = Space.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(adaptive.touchTarget)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "返回",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(adaptive.icon),
-                        )
-                    }
-                }
-                Box(modifier = Modifier.weight(1f))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = adaptive.touchTarget + Space.md),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = title,
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extra.textPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        if (showDivider) {
-            HairlineDivider()
-        }
-    }
+    BiliTopBar(
+        title = title,
+        modifier = modifier,
+        onBack = onBack,
+        subtitle = subtitle,
+        showDivider = showDivider,
+        actions = actions,
+    )
 }
 
 /**

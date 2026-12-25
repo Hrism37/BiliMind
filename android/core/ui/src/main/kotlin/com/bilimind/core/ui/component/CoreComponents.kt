@@ -19,13 +19,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -61,14 +64,54 @@ fun BiliTopBar(
     showDivider: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    TopBar(
-        title = title,
-        modifier = modifier,
-        onBack = onBack,
-        subtitle = subtitle,
-        showDivider = showDivider,
-        actions = actions,
-    )
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = adaptive.topBarHeight)
+                .padding(horizontal = Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                IconActionButton(
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                )
+            } else {
+                Spacer(modifier = Modifier.width(Space.md))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = extra.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                content = actions,
+            )
+            Spacer(modifier = Modifier.width(Space.xs))
+        }
+        if (showDivider) {
+            HairlineDivider()
+        }
+    }
 }
 
 /** 页面大标题：24sp 大标题 + 可选副标题 + 右侧操作。 */
@@ -706,46 +749,79 @@ fun BiliAlertDialog(
     destructive: Boolean = false,
 ) {
     val extra = LocalBiliMindExtra.current
-    AlertDialog(
-        modifier = modifier,
+    val adaptive = LocalAdaptiveSizes.current
+    Dialog(
         onDismissRequest = onDismiss,
-        shape = VariableCornerShape(Radius.xxl),
-        containerColor = extra.surfaceElevated,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = extra.textPrimary,
-            )
-        },
-        text = {
-            if (message != null) {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.xl),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = modifier
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .clip(VariableCornerShape(Radius.xxl))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
                 Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
                 )
+                if (!message.isNullOrBlank()) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textSecondary,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = adaptive.buttonMinHeight)
+                            .clip(VariableCornerShape(Radius.md))
+                            .background(extra.surfaceMuted)
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = Space.md, vertical = Space.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = dismissLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extra.textPrimary,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = adaptive.buttonMinHeight)
+                            .clip(VariableCornerShape(Radius.md))
+                            .background(if (destructive) extra.danger else MaterialTheme.colorScheme.primary)
+                            .clickable(onClick = onConfirm)
+                            .padding(horizontal = Space.md, vertical = Space.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = confirmLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extra.onAccent,
+                        )
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = dismissLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = extra.textSecondary,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = confirmLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (destructive) extra.danger else MaterialTheme.colorScheme.primary,
-                )
-            }
-        },
-    )
+        }
+    }
 }
 
 /**

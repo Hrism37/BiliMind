@@ -3,7 +3,13 @@ package com.bilimind.app.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,12 +22,6 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +33,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -65,11 +68,13 @@ import com.bilimind.core.common.model.AiProviderConfig
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.Radius
+import com.bilimind.core.ui.theme.VariableCornerShape
 import com.bilimind.feature.chat.ChatRoute
 import com.bilimind.feature.chat.ChatViewModel
 import com.bilimind.feature.chat.ChatViewModelFactory
-import com.bilimind.feature.download.DownloadRoute
 import com.bilimind.feature.download.DownloadViewModel
 import com.bilimind.feature.download.DownloadViewModelFactory
 import com.bilimind.feature.home.HomeRoute
@@ -272,35 +277,11 @@ fun BiliMindRoot(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar && !expandedLayout) {
-                Column {
-                    HairlineDivider()
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp,
-                    ) {
-                        BottomTab.entries.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTab(tab) },
-                                icon = { Icon(tab.icon, contentDescription = null) },
-                                label = {
-                                    Text(
-                                        stringResource(tab.labelRes),
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    unselectedIconColor = extra.textSecondary,
-                                    unselectedTextColor = extra.textSecondary,
-                                    indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                                ),
-                            )
-                        }
-                    }
-                }
+                BiliBottomBar(
+                    tabs = BottomTab.entries,
+                    currentRoute = currentRoute,
+                    onSelect = { navigateTab(it) },
+                )
             }
         },
     ) { innerPadding ->
@@ -310,40 +291,11 @@ fun BiliMindRoot(
                 .padding(innerPadding),
         ) {
             if (showBottomBar && expandedLayout) {
-                Row(modifier = Modifier.fillMaxHeight()) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.width(88.dp),
-                    ) {
-                        BottomTab.entries.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTab(tab) },
-                                icon = { Icon(tab.icon, contentDescription = null) },
-                                label = {
-                                    Text(
-                                        stringResource(tab.labelRes),
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    unselectedIconColor = extra.textSecondary,
-                                    unselectedTextColor = extra.textSecondary,
-                                    indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                                ),
-                            )
-                        }
-                    }
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(0.5.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
-                }
+                BiliNavigationRail(
+                    tabs = BottomTab.entries,
+                    currentRoute = currentRoute,
+                    onSelect = { navigateTab(it) },
+                )
             }
             NavHost(
                 navController = navController,
@@ -356,7 +308,11 @@ fun BiliMindRoot(
             composable(Routes.HOME) {
                 val vm: HomeViewModel = viewModel(
                     factory = viewModelFactory {
-                        HomeViewModel(graph.videoRepository, graph.preferencesStore)
+                        HomeViewModel(
+                            videoRepository = graph.videoRepository,
+                            preferencesStore = graph.preferencesStore,
+                            localMediaImporter = graph.localMediaImporter,
+                        )
                     },
                 )
                 HomeRoute(
@@ -372,6 +328,11 @@ fun BiliMindRoot(
                     },
                     prefillInput = homePrefill,
                     prefillNonce = homePrefillNonce,
+                    onOpenLocalVideo = { bvid, partId, mode ->
+                        navController.navigate(
+                            Routes.prepare(bvid = bvid, partId = partId, mode = mode),
+                        )
+                    },
                 )
             }
 
@@ -387,22 +348,15 @@ fun BiliMindRoot(
                         )
                     },
                 )
+                val downloadVm: DownloadViewModel = viewModel(
+                    factory = DownloadViewModelFactory(graph.downloadUiRepository),
+                )
                 LibraryRoute(
                     viewModel = vm,
                     onOpenVideo = { videoId ->
                         navController.navigate(Routes.summary(videoId, partId = 0L))
                     },
-                )
-            }
-
-            // ---------------------------------------------------------------- 一级：下载
-            composable(Routes.DOWNLOADS) {
-                val vm: DownloadViewModel = viewModel(
-                    factory = DownloadViewModelFactory(graph.downloadUiRepository),
-                )
-                DownloadRoute(
-                    viewModel = vm,
-                    onBack = { navigateTab(BottomTab.Home) },
+                    downloadViewModel = downloadVm,
                     onOpenTranscribe = { bvid, partId ->
                         if (bvid.isNotBlank() && partId > 0L) {
                             navController.navigate(
@@ -486,25 +440,29 @@ fun BiliMindRoot(
                     navArgument("raw") { type = NavType.StringType },
                     navArgument("mode") {
                         type = NavType.StringType
-                        defaultValue = ParseMode.TEXT_ONLY.name
+                        defaultValue = ParseMode.AI.name
                     },
                 ),
             ) { entry ->
                 val rawInput = entry.arguments?.getString("raw").orEmpty().let(Uri::decode)
                 val routeMode = runCatching {
                     ParseMode.valueOf(entry.arguments?.getString("mode") ?: "")
-                }.getOrDefault(ParseMode.TEXT_ONLY)
+                }.getOrDefault(prefs.lastParseMode)
                 val vm: ParseViewModel = viewModel(
                     factory = viewModelFactory { ParseViewModel(graph.videoRepository) },
                 )
                 // 路由携带的 mode 优先（首页切到 AI 模式发起解析时）；没有/非法时回退到上次偏好。
                 var mode by remember(entry.id) { mutableStateOf(routeMode) }
+                val modeScope = rememberCoroutineScope()
                 ParseRoute(
                     viewModel = vm,
                     rawInput = rawInput,
                     mode = mode,
                     onModeChange = { next ->
                         mode = next
+                        modeScope.launch {
+                            graph.preferencesStore.update { it.copy(lastParseMode = next) }
+                        }
                     },
                     onStart = { bvid, cids, startMode ->
                         val cid = cids.firstOrNull() ?: return@ParseRoute
@@ -524,7 +482,7 @@ fun BiliMindRoot(
                     navArgument("partId") { type = NavType.LongType },
                     navArgument("mode") {
                         type = NavType.StringType
-                        defaultValue = ParseMode.TEXT_ONLY.name
+                        defaultValue = ParseMode.AI.name
                     },
                 ),
             ) { entry ->
@@ -532,7 +490,7 @@ fun BiliMindRoot(
                 val partId = entry.arguments?.getLong("partId") ?: 0L
                 val mode = runCatching {
                     ParseMode.valueOf(entry.arguments?.getString("mode") ?: "")
-                }.getOrDefault(ParseMode.TEXT_ONLY)
+                }.getOrDefault(prefs.lastParseMode)
                 PrepareRoute(
                     manager = graph.prepareTaskManager,
                     bvid = bvid,
@@ -667,6 +625,108 @@ fun BiliMindRoot(
     }
 }
 
+@Composable
+private fun BiliBottomBar(
+    tabs: List<BottomTab>,
+    currentRoute: String,
+    onSelect: (BottomTab) -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        HairlineDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable { onSelect(tab) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else extra.textTertiary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) MaterialTheme.colorScheme.primary else extra.textTertiary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BiliNavigationRail(
+    tabs: List<BottomTab>,
+    currentRoute: String,
+    onSelect: (BottomTab) -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    Row(modifier = Modifier.fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(88.dp)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                Column(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .clip(VariableCornerShape(Radius.md))
+                        .background(if (selected) extra.accentSoft else Color.Transparent)
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.primary else extra.textTertiary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.primary else extra.textTertiary,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(0.5.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+    }
+}
+
 /** 底部导航的一级页面。 */
 private enum class BottomTab(
     val route: String,
@@ -675,14 +735,12 @@ private enum class BottomTab(
 ) {
     Home("home", R.string.nav_home, Icons.Outlined.Home),
     Library("library", R.string.nav_library, Icons.Outlined.AutoStories),
-    Downloads("downloads", R.string.nav_downloads, Icons.Outlined.Download),
 }
 
 /** 全部路由与带参数的构造。路径里的原始终端输入用 [Uri.encode] 转义。 */
 private object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
-    const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
     const val MODELS = "models"
     const val MODEL_EDIT = "models/edit?id={id}"

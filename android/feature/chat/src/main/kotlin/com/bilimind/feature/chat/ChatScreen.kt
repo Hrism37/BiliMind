@@ -30,14 +30,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,11 +50,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bilimind.core.common.model.ChatRole
 import com.bilimind.core.common.model.RetrievedSegment
 import com.bilimind.core.ui.component.ErrorCallout
+import com.bilimind.core.ui.component.BiliAlertDialog
+import com.bilimind.core.ui.component.BiliTextField
+import com.bilimind.core.ui.component.BiliTopBar
 import com.bilimind.core.ui.component.HairlineDivider
 import com.bilimind.core.ui.component.MarkdownText
+import com.bilimind.core.ui.component.PrimaryButton
 import com.bilimind.core.ui.component.ReadingColumn
 import com.bilimind.core.ui.component.SectionLabel
-import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.component.TextAction
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
@@ -222,45 +220,17 @@ fun ChatScreen(
     // 清空会话的二次确认：清空会删除已持久化的全部消息，属于不可逆操作。
     var showClearDialog by remember { mutableStateOf(false) }
     if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = {
-                Text(
-                    text = "清空会话？",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extra.textPrimary,
-                )
+        BiliAlertDialog(
+            title = "清空会话？",
+            message = "当前对话的全部消息会被删除，且无法恢复。",
+            confirmLabel = "清空",
+            dismissLabel = "取消",
+            destructive = true,
+            onConfirm = {
+                showClearDialog = false
+                onClearConfirm()
             },
-            text = {
-                Text(
-                    text = "当前对话的全部消息会被删除，且无法恢复。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearDialog = false
-                        onClearConfirm()
-                    },
-                ) {
-                    Text(
-                        text = "清空",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extra.danger,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text(
-                        text = "取消",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extra.textSecondary,
-                    )
-                }
-            },
+            onDismiss = { showClearDialog = false },
         )
     }
 
@@ -269,19 +239,13 @@ fun ChatScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        TopBar(
+        BiliTopBar(
             title = state.videoTitle.ifBlank { "AI 对话" },
             onBack = onBack,
             actions = {
                 // 没有消息（且没在生成）时清空没有意义，不展示入口。
                 if (state.messages.isNotEmpty() || state.isGenerating) {
-                    TextButton(onClick = { showClearDialog = true }) {
-                        Text(
-                            text = "清空",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extra.textSecondary,
-                        )
-                    }
+                    TextAction(text = "清空", onClick = { showClearDialog = true }, destructive = true)
                 }
             },
         )
@@ -549,28 +513,13 @@ private fun ChatMessageItem(
                         modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(
+                        TextAction(
+                            text = "复制",
                             onClick = onCopy,
                             enabled = message.content.isNotBlank(),
-                            contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                        ) {
-                            Text(
-                                text = "复制",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = extra.textSecondary,
-                            )
-                        }
+                        )
                         if (canRegenerate) {
-                            TextButton(
-                                onClick = onRegenerate,
-                                contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                            ) {
-                                Text(
-                                    text = "重新生成",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                            TextAction(text = "重新生成", onClick = onRegenerate)
                         }
                     }
                 }
@@ -783,54 +732,27 @@ private fun ChatInputBar(
                 .padding(horizontal = gutter, vertical = Space.sm),
             verticalAlignment = Alignment.Bottom,
         ) {
-            OutlinedTextField(
+            BiliTextField(
                 value = input,
                 onValueChange = onInputChange,
                 modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text(
-                        text = "问点什么关于这个视频的问题…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = extra.textTertiary,
-                    )
-                },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = extra.textPrimary),
+                placeholder = "问点什么关于这个视频的问题…",
                 maxLines = 4,
-                shape = VariableCornerShape(Radius.lg),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = extra.hairline,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                ),
             )
             Spacer(Modifier.width(Space.sm))
             if (isGenerating) {
-                FilledTonalButton(
+                PrimaryButton(
+                    text = "停止",
                     onClick = onStop,
-                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
-                    shape = VariableCornerShape(Radius.pill),
-                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-                ) {
-                    Text(
-                        text = "停止",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                    fillWidth = false,
+                )
             } else {
-                Button(
+                PrimaryButton(
+                    text = "发送",
                     onClick = onSend,
                     enabled = canSend,
-                    modifier = Modifier.heightIn(min = adaptive.buttonMinHeight),
-                    shape = VariableCornerShape(Radius.pill),
-                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-                ) {
-                    Text(
-                        text = "发送",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                    fillWidth = false,
+                )
             }
         }
     }

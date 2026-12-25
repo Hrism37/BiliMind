@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.error.ErrorCode
+import com.bilimind.core.common.media.LocalMediaImporter
 import com.bilimind.core.common.model.VideoInfo
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.repo.PreferencesStore
 import com.bilimind.core.common.repo.VideoRepository
 import com.bilimind.core.common.result.AppResult
+import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +35,12 @@ data class HomeUiState(
     val pendingDelete: VideoInfo? = null,
     /** 当前选中的解析模式；来源是持久化的 `UserPreferences.lastParseMode`。 */
     val mode: ParseMode = ParseMode.AI,
+    /** 正在导入本地音频（仅转文字/解析均可使用的本地文件入口）。 */
+    val localImporting: Boolean = false,
+    /** 已导入、等待用户确认以哪种模式开始处理的本地音频。 */
+    val importedVideo: VideoInfo? = null,
+    /** 本地导入失败时的错误；与列表读取错误分开展示，避免互相覆盖。 */
+    val localImportError: AppError? = null,
 )
 
 /**
@@ -44,6 +52,7 @@ data class HomeUiState(
 class HomeViewModel(
     private val videoRepository: VideoRepository,
     private val preferencesStore: PreferencesStore,
+    private val localMediaImporter: LocalMediaImporter? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -188,6 +197,105 @@ class HomeViewModel(
     /** 用户主动关掉错误条。 */
     fun dismissError() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    /**
+     * 导入本地音频文件。
+     *
+     * [openInput] 由界面在需要时打开 ContentResolver 流；实际复制与哈希在 [LocalMediaImporter]
+     * 内部切到 IO 线程完成。导入成功后保存 VideoInfo（bvid 为 local_ 开头），并把模式
+     * 默认切回 AI 解析——用户仍可在首页切换到「仅转文字」后再开始。
+     */
+    fun importLocalAudio(
+        displayName: String?,
+        mimeType: String?,
+        openInput: () -> InputStream?,
+    ) {
+        if (_uiState.value.localImporting) return
+        val importer = localMediaImporter
+        if (importer == null) {
+            _uiState.value = _uiState.value.copy(
+                localImportError = AppError(
+                    code = ErrorCode.UNKNOWN,
+                    message = "本地音频导入服务不可用",
+                    detail = "local_media_importer_missing",
+                    retryable = false,
+                ),
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            localImporting = true,
+            importedVideo = null,
+            localImportError = null,
+        )
+        viewModelScope.launch {
+            try {
+                val stream = openInput()
+                if (stream == null) {
+                    _uiState.value = _uiState.value.copy(
+                        localImporting = false,
+                        localImportError = AppError(
+                            code = ErrorCode.UNKNOWN,
+                            message = "无法读取所选音频文件",
+                            detail = "local_media_open_stream_failed",
+                            retryable = true,
+                        ),
+                    )
+                    return@launch
+                }
+                when (val result = importer.import(displayName, mimeType, stream)) {
+                    is AppResult.Failure -> {
+                        _uiState.value = _uiState.value.copy(
+                            localImporting = false,
+                            localImportError = result.error,
+                        )
+                    }
+                    is AppResult.Success -> {
+                        val info = result.data
+                        when (val saved = videoRepository.saveVideo(info)) {
+                            is AppResult.Failure -> {
+                                _uiState.value = _uiState.value.copy(
+                                    localImporting = false,
+                                    localImportError = saved.error,
+                                )
+                            }
+                            is AppResult.Success -> {
+                                selectMode(ParseMode.AI)
+                                _uiState.value = _uiState.value.copy(
+                                    localImporting = false,
+                                    importedVideo = info,
+                                    mode = ParseMode.AI,
+                                    localImportError = null,
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                _uiState.value = _uiState.value.copy(localImporting = false)
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    localImporting = false,
+                    localImportError = AppError(
+                        code = ErrorCode.UNKNOWN,
+                        message = "导入本地音频失败，请重试",
+                        detail = e::class.java.simpleName,
+                        retryable = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 放弃已导入但尚未开始的本地音频（数据库记录保留，可稍后在最近记录中打开）。 */
+    fun dismissImportedLocal() {
+        _uiState.value = _uiState.value.copy(importedVideo = null)
+    }
+
+    fun dismissLocalImportError() {
+        _uiState.value = _uiState.value.copy(localImportError = null)
     }
 
     private companion object {

@@ -101,11 +101,6 @@ fun DownloadScreen(
     onOpenTranscribe: (bvid: String, partId: Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    val extra = LocalBiliMindExtra.current
-    val adaptive = LocalAdaptiveSizes.current
-    val gutter = adaptive.screenGutter
-    val summary = downloadSummary(state.rows).orEmpty()
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -122,19 +117,47 @@ fun DownloadScreen(
                 Text(
                     text = "下载",
                     style = MaterialTheme.typography.headlineLarge,
-                    color = extra.textPrimary,
+                    color = LocalBiliMindExtra.current.textPrimary,
                 )
-                if (summary.isNotBlank()) {
-                    Spacer(Modifier.height(Space.xs))
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                    )
-                }
             }
         }
 
+        DownloadPane(
+            state = state,
+            onPause = onPause,
+            onResume = onResume,
+            onRetry = onRetry,
+            onCancel = onCancel,
+            onDelete = onDelete,
+            onDismissError = onDismissError,
+            onOpenTranscribe = onOpenTranscribe,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * 下载任务的纯展示核心：不包含顶栏和大标题，供下载页与资料库「下载」分段复用。
+ */
+@Composable
+fun DownloadPane(
+    state: DownloadUiState,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    onCancel: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onDismissError: () -> Unit,
+    onOpenTranscribe: (bvid: String, partId: Long) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    val gutter = adaptive.screenGutter
+
+    Column(modifier = modifier.fillMaxSize()) {
         val actionError = state.error
         if (actionError != null) {
             ActionErrorBanner(
@@ -152,11 +175,25 @@ fun DownloadScreen(
             when {
                 state.loading && state.rows.isEmpty() -> LoadingBox()
 
-                state.showEmpty -> ReadingColumn(modifier = Modifier.fillMaxSize()) {
-                    EmptyState(
-                        title = "还没有下载任务",
-                        body = "在首页解析视频后，选择清晰度即可加入下载队列。",
-                    )
+                state.showEmpty -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        Text(
+                            text = "还没有下载任务",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = extra.textPrimary,
+                        )
+                        Text(
+                            text = "在首页解析视频后加入下载队列",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extra.textSecondary,
+                        )
+                    }
                 }
 
                 else -> ReadingColumn(modifier = Modifier.fillMaxSize()) {
@@ -170,16 +207,16 @@ fun DownloadScreen(
                         ) { index, row ->
                             val lastIndex = state.rows.lastIndex
                             val shape = when {
-                                lastIndex == 0 -> VariableCornerShape(Radius.lg)
+                                lastIndex == 0 -> VariableCornerShape(Radius.xl)
                                 index == 0 -> VariableCornerShape(
                                     radius = 0.dp,
-                                    topStart = Radius.lg,
-                                    topEnd = Radius.lg,
+                                    topStart = Radius.xl,
+                                    topEnd = Radius.xl,
                                 )
                                 index == lastIndex -> VariableCornerShape(
                                     radius = 0.dp,
-                                    bottomStart = Radius.lg,
-                                    bottomEnd = Radius.lg,
+                                    bottomStart = Radius.xl,
+                                    bottomEnd = Radius.xl,
                                 )
                                 else -> VariableCornerShape(0.dp)
                             }

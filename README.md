@@ -2,7 +2,7 @@
 
 BiliMind 是一个 Android 原生（Kotlin + Jetpack Compose + Material 3）的 B 站视频 AI 解析与对话应用：粘贴一个 B 站链接，优先取字幕；没有字幕时提取音频并转写（DeepSeek 云端 ASR），再生成 AI 总结，并围绕该视频进行带引用来源的多轮 RAG 对话。
 
-> **项目状态（v0.2.3，2026-12-20）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，测试与产物信息见本版本 [发布说明](docs/release-notes-v0.2.3.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目自身以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.2.3 变更**：修复「仅转文字」进入 AI 总结页时处于「还没有总结」空态而看不到转写稿导出的问题——只要存在转写稿，总结页的空态、生成中、流式输出与失败态都会显示「转写稿」卡片（查看全文 / 导出 TXT / 导出 DOCX）。**v0.2.2 变更**：Apple 风格 UI 换新、DeepSeek 思考模式流式展示、总结页转写稿与 TXT/DOCX 导出、剪贴板/悬浮窗确认弹窗左「否」右「是」+ 底部「仅转文本」。v0.2.1 已包含新图标、变曲率圆角、对话 Markdown、页内续聊、移除本地 SenseVoice ASR、WorkBuddy 模型自动同步；v0.2.0 已修复音频提取 35% 卡死、流式中断、直链解析、后台前台服务、通知、Shizuku 保活、清空历史、下载并发 32、完成通知自动续接总结等（详见各版本 [发布说明](docs/release-notes-v0.2.2.md)、[v0.2.1 发布说明](docs/release-notes-v0.2.1.md)、[v0.2.0 发布说明](docs/release-notes-v0.2.0.md)）。核心链路（解析 → 字幕优先 / 音频分块下载 → 转写 → 长文总结 / RAG 对话 → 阅读导出）已装配。**仍有的缺口**：下载页不能新建任务、全套链路未在真机验证；请以本文档的「状态」列与 [测试报告](docs/07-测试报告.md) 为准，不要假设所有规划功能都已可用。
+> **项目状态（v0.3.0，2026-12-25）**：GitHub Actions 云编译（`assembleDebug assembleRelease` + `unit-tests`）由本仓库推送自动触发，产物与校验见 [v0.3.0 发布说明](docs/release-notes-v0.3.0.md)、[测试报告](docs/07-测试报告.md) 与 `/sdcard/DSH/BiliMind/release/`。项目以 **Apache-2.0** 开源（[LICENSE](LICENSE)、[NOTICE](NOTICE)）。**v0.3.0 全面重构**：保留业务引擎/数据库/仓库逻辑，重写 0.3 设计系统（黑白灰 + 科技蓝、跟随系统亮暗、变曲率圆角、窗口大小类自适应、分组卡片与大按钮、去说明性灰字）；导航收敛为「解析」「资料库」两栏，下载并入资料库；新增本地 MP3/音频文件上传解析转写（默认「解析」模式）；聊天/总结流式思考与正文继续保留；后台转写、通知、Shizuku 保活、剪贴板确认弹窗、悬浮窗与 TXT/DOCX 导出等 0.2.x 能力保留。旧版发布说明见 [v0.2.3](docs/release-notes-v0.2.3.md)、[v0.2.2](docs/release-notes-v0.2.2.md)、[v0.2.1](docs/release-notes-v0.2.1.md)、[v0.2.0](docs/release-notes-v0.2.0.md)。**仍有的缺口**：真机逐页走查待完成；请以本文档「状态」列与 [测试报告](docs/07-测试报告.md) 为准。
 
 ---
 
@@ -51,7 +51,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 
 | 模块 | 功能 | 状态 |
 |---|---|---|
-| `feature:home` | 首页：链接输入、行内粘贴、解析模式二选一（仅转文字 / AI 智能解析）、最近处理列表；13 寸平板双栏布局 | ✅（首页磁铁动画经用户澄清「磁铁就是磁贴」不实施，见 `docs/05` 规划） |
+| `feature:home`（解析首页，含本地 MP3 上传） | 首页：链接输入、行内粘贴、解析模式二选一（仅转文字 / AI 智能解析）、最近处理列表；13 寸平板双栏布局 | ✅（首页磁铁动画经用户澄清「磁铁就是磁贴」不实施，见 `docs/05` 规划） |
 | Quick Settings 磁贴（`:app`） | 下拉磁贴点击后打开应用内悬浮卡片（`TileOverlayActivity`）读取剪贴板：`ValidLink` 弹「解析 / 仅转文字不解析 / 否」确认卡、`Suspicious` 预填输入框、`NoLink` 提示；主界面返回前台也检查剪贴板并去重弹同一确认框 | ✅ |
 | 系统分享入口（`:app`） | 接收 `SEND text/plain`，带入链接 | ✅ |
 | `feature:parse` | 链接校验、解析后的视频详情、分 P 选择、解析模式提示 | ✅ |
@@ -68,7 +68,7 @@ ASR 转写：DeepSeek 云端 ASR（/v1/tools/asr，≤120s/≤8MiB，110s 段 + 
 | `feature:summary` | 总结页：Apple 分组风格；生成/失败重试/重新生成（二次确认覆盖）、流式输出、可折叠「思考过程」、章节折叠、复制全文、可选中复制；「继续对话」页内展开聊天面板；「查看转写稿」与导出 TXT / DOCX | ✅ |
 | `feature:chat` | 对话页：Apple 分组风格；消息流（Markdown 渲染 + 可折叠思考过程）、引用 chip（可点击 seek 到时间戳）、失败重试、清空二次确认、底部输入（最多 4 行）+ 发送/停止、复制引用 | ✅（点击跳转能否定位取决于转写是否有真实时间戳） |
 | `feature:transcript` | 阅读页：Apple 风格；搜索结果高亮与上下导航、字号/行距/段距调整、阅读位置记忆、复制全文、顶栏「导出」按钮与菜单导出 TXT / DOCX（SAF `CreateDocument`）/ SRT / VTT（经系统分享） | ✅；⚠️ SRT/VTT 仅当转写为真实句级时间戳时可用，否则菜单禁用并提示 |
-| `feature:library` | 资料库：Apple 分组风格；标题/UP 主搜索、状态筛选、排序（最近/标题/时长）、封面、状态胶囊、空态与清除筛选 | ✅ |
+| `feature:library` | 资料库：资料/下载合并（分段切换）、标题/UP 主搜索、状态筛选、排序（最近/标题/时长）、封面、状态胶囊、空态与清除筛选；下载面板复用 `DownloadPane` | ✅ |
 | `feature:models` | 模型管理：Apple 分组风格、宽屏左列表 + 右详情双栏；新增/编辑/删除（二次确认）、设为总结/对话默认、密钥状态显示与修改、连接测试面板；编辑页「选择模型」可展开/收起并点选已配置/常见模型 ID | ✅ 管理；✅ 连接测试已接入真实探测（`ConnectionTestingAiModelRepository` 装饰器 → `ConnectionTester`：URL/网络/鉴权/模型/文本/流式 6 项，`allPassed` 不含流式项，面板把流式标为「不计入整体结论」） |
 | `feature:settings` | Apple 分组风格；外观（跟随系统/浅色/深色、AMOLED 纯黑）、默认解析模式、保留临时文件、默认总结/对话模型（选择器可展开/收起）、下载并发 1–32、分块大小 1/2/4/8 MiB、仅 Wi-Fi、清空历史（转写稿 + 总结 + 对话）、**B 站 Cookie**、**WorkBuddy 账号授权（登录后自动同步模型目录）**、Shizuku 可选保活、关于（转写引擎固定 DeepSeek 云端，不再提供本地 ASR 设置）；≥840dp 双栏布局 | ✅ 设置读写；⚠️ 仅凭单测与静态检查验证，未在真机逐项走查 |
 | 数据层 | Room（12 实体，迁移策略）、DataStore 偏好、读取位置存储 | ✅ |
@@ -181,7 +181,7 @@ graph TD
 
 ### 3.4 导航
 
-- 底部导航一级页：首页（`home`）、资料库（`library`）、下载（`downloads`）。
+- 底部导航一级页：解析（`home`）、资料库（`library`）；下载并入资料库的「下载」分段，宽屏用左侧导航栏。
 - 其他路由：`settings`、`models`、`models/edit?id=...`、`parse/{raw}?mode=`、`prepare/{bvid}/{partId}?mode=`、`transcript/{bvid}/{partId}`、`summary/{bvid}?partId=`、`chat/{bvid}?partId=`。
 
 ### 3.5 技术栈与版本（来自 `gradle/libs.versions.toml` 与 `app/build.gradle.kts`）
@@ -193,7 +193,7 @@ graph TD
 | Android Gradle Plugin | 8.13.2 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | JVM 目标 | 17（`sourceCompatibility` / `targetCompatibility` / `jvmTarget`） |
-| 应用版本 | `versionName = "0.2.3"`，`versionCode = 7`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
+| 应用版本 | `versionName = "0.3.0"`，`versionCode = 8`，包名 `com.bilimind.app`（debug 追加 `.debug` 后缀） |
 | Jetpack Compose BOM | 2026.02.00（ui / foundation / material3 / icons） |
 | Navigation Compose | 2.9.5 |
 | Lifecycle | 2.10.0 |

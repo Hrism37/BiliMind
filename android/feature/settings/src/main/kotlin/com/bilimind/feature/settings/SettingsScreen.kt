@@ -1,12 +1,9 @@
 package com.bilimind.feature.settings
 
-import com.bilimind.core.ui.theme.VariableCornerShape
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -16,18 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,29 +33,23 @@ import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,18 +63,26 @@ import com.bilimind.core.common.repo.DarkMode
 import com.bilimind.core.common.repo.ParseMode
 import com.bilimind.core.common.repo.UserPreferences
 import com.bilimind.core.common.repo.WorkBuddyAccount
+import com.bilimind.core.ui.component.Badge
+import com.bilimind.core.ui.component.BiliAlertDialog
+import com.bilimind.core.ui.component.BiliTopBar
 import com.bilimind.core.ui.component.ErrorCallout
-import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.GroupedDivider
+import com.bilimind.core.ui.component.GroupedRow
+import com.bilimind.core.ui.component.GroupedSurface
+import com.bilimind.core.ui.component.LargeTitleHeader
 import com.bilimind.core.ui.component.PillTone
-import com.bilimind.core.ui.component.ReadingColumn
+import com.bilimind.core.ui.component.PrimaryButton
+import com.bilimind.core.ui.component.SectionHeader
+import com.bilimind.core.ui.component.SegmentedControl
+import com.bilimind.core.ui.component.TextAction
 import com.bilimind.core.ui.component.rememberIsExpandedLayout
-import com.bilimind.core.ui.component.SectionLabel
-import com.bilimind.core.ui.component.StatusPill
-import com.bilimind.core.ui.component.TopBar
+import com.bilimind.core.ui.theme.Layout
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
+import com.bilimind.core.ui.theme.VariableCornerShape
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -168,16 +165,11 @@ fun SettingsRoute(
 /**
  * 用系统浏览器打开 WorkBuddy 授权页。
  *
- * 为什么用 Intent 交给系统浏览器而不是内置 WebView / Custom Tabs：开放平台授权页需要用户在
- * 已有登录态的浏览器里确认授权，地址栏也能让用户核对域名；内置 WebView 会让用户难以确认
- * 自己在给谁授权，还得自己维护登录态。返回 false 表示没有可用浏览器或系统拒绝启动，
- * 由调用方交回 ViewModel 中止轮询。
+ * 返回 false 表示没有可用浏览器或系统拒绝启动，由调用方交回 ViewModel 中止轮询。
  */
 private fun openWorkBuddyAuthUrl(context: Context, url: String): Boolean =
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            // 设置页拿到的 context 不保证是 Activity（也可能是 Application）；
-            // 非 Activity 上下文启动 Activity 必须带 NEW_TASK，否则抛 AndroidRuntimeException。
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
@@ -185,33 +177,16 @@ private fun openWorkBuddyAuthUrl(context: Context, url: String): Boolean =
     } catch (e: ActivityNotFoundException) {
         false
     } catch (e: RuntimeException) {
-        // 部分 ROM 对未知 scheme、被禁用的浏览器会抛 SecurityException 等运行时异常。
         false
     }
 
 /**
- * 设置页。
- *
- * 版式：Editorial Minimalism——[SectionLabel] 分组、行 + [HairlineDivider] 分隔，
- * 不把每一项包成一张卡片（卡片会把 8 组设置切成一堵墙，扫读时找不到组边界）。
- * 所有改动点击即生效、即落盘，没有「保存」按钮：设置项全是幂等的开关与档位，
- * 攒一批再保存只会制造「我改了但还没生效」的疑问。
+ * 设置页（0.3 设计系统）。
  *
  * 参数兼容：既有参数保持旧签名顺序，新增参数全部带默认值追加在其后，
  * 旧的具名/位置调用（到 `modifier` 为止）仍然可编译。
  *
- * - [onOpenModels] 为 null 时「模型管理」行只显示「未接入」文本而不是假按钮；
- *   [SettingsRoute] 一定传入非空回调。
- * - [appVersion] 为空时版本行显示「版本信息未接入」，不编造版本号。
- * - [providers] 是模型仓库的只读投影；默认总结 / 对话模型选项由它生成。
- *   当 [providers] 非空时，选中态以模型仓库里的 `isDefaultForSummary` /
- *   `isDefaultForChat` 为准（模型页的「总结默认」PILL 读的是同一标记），
- *   这样两个页面不会各显示一个「默认」；列表为空（尚未注入仓库或正在加载）时
- *   退回偏好里的 `defaultSummaryProviderId` / `defaultChatProviderId`。
- * - [cookieConfigured] 只回显 B站 Cookie「有没有」，**不携带 Cookie 值**；
- *   [cookieSavedTick] 每次保存成功递增，用来通知界面清空输入草稿（失败时保留，方便重试）。
- * - [workBuddy] 是 WorkBuddy 账号分区的状态投影，同样**不携带 token**；授权 URL 由
- *   [SettingsRoute] 用 Intent 一次性交给系统浏览器打开。
+ * 所有改动点击即生效、即落盘，没有「保存」按钮。
  */
 @Composable
 fun SettingsScreen(
@@ -248,6 +223,8 @@ fun SettingsScreen(
     historyNotice: String? = null,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    val expanded = rememberIsExpandedLayout()
     var confirmClearHistory by remember { mutableStateOf(false) }
 
     // AMOLED 纯黑只在深色下有意义：浅色主题没有纯黑背景可省电。跟随系统时
@@ -267,224 +244,87 @@ fun SettingsScreen(
     } else {
         preferences.defaultChatProviderId
     }
-    // WorkBuddy 账号分区展示「当前仓库里同步了多少个 WorkBuddy 模型」，直接由 provider 列表派生，
-    // 不在 ViewModel 里再维护一份可能过期的计数。
+    // WorkBuddy 账号分区展示「当前仓库里同步了多少个 WorkBuddy 模型」，直接由 provider 列表派生。
     val workBuddyModelCount = providers.count { it.kind == ProviderKind.WORKBUDDY }
-
-    var selectedSectionName by rememberSaveable {
-        mutableStateOf(SettingsSection.APPEARANCE.name)
-    }
-    val selectedSection = SettingsSection.entries.firstOrNull { it.name == selectedSectionName }
-        ?: SettingsSection.APPEARANCE
-    val expanded = rememberIsExpandedLayout()
-    val adaptive = LocalAdaptiveSizes.current
 
     val errorBlock: @Composable () -> Unit = {
         val errorText = error
         if (errorText != null) {
-            ErrorCallout(
-                error = AppError(code = ErrorCode.UNKNOWN, message = errorText),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = Space.sm),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                TextButton(
-                    onClick = onDismissError,
-                    contentPadding = PaddingValues(horizontal = Space.sm),
+                ErrorCallout(
+                    error = AppError(code = ErrorCode.UNKNOWN, message = errorText),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Text(
-                        text = "知道了",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extra.textSecondary,
-                    )
+                    TextAction(text = "知道了", onClick = onDismissError)
                 }
             }
         }
     }
 
-    // 当前选中的设置分区的具体内容。手机端按顺序渲染全部分区，平板双栏只渲染选中分区。
-    val sectionContent: @Composable (SettingsSection) -> Unit = { section ->
-        when (section) {
-            SettingsSection.APPEARANCE -> {
-                ChoiceSettingRow(title = "外观") {
-                    AppleSegmentedControl(
-                        options = DarkMode.entries,
-                        selected = preferences.darkMode,
-                        onSelect = onDarkMode,
-                        label = ::darkModeLabel,
-                    )
-                }
-                HairlineDivider()
-                SettingRow(title = "AMOLED 纯黑背景", enabled = amoledEnabled) {
-                    Switch(
-                        checked = preferences.amoledBlack,
-                        onCheckedChange = onAmoled,
-                        enabled = amoledEnabled,
-                    )
-                }
-            }
-            SettingsSection.VIDEO -> {
-                ChoiceSettingRow(title = "默认解析模式") {
-                    AppleSegmentedControl(
-                        options = ParseMode.entries,
-                        selected = preferences.lastParseMode,
-                        onSelect = onLastParseMode,
-                        label = ::parseModeLabel,
-                    )
-                }
-                HairlineDivider()
-                SettingRow(title = "保留临时文件") {
-                    Switch(
-                        checked = preferences.keepTempFiles,
-                        onCheckedChange = onKeepTempFiles,
-                    )
-                }
-                HairlineDivider()
-                SettingRow(
-                    title = "阅读偏好",
-                    subtitle = "字号 " + formatScale(preferences.readerFontScale) +
-                        "× · 行高 " + formatScale(preferences.readerLineHeightScale) +
-                        "× · 段距 " + preferences.readerParagraphGapDp + " dp",
-                )
-            }
-            SettingsSection.BILI_ACCOUNT -> {
-                CookieSettingRow(
-                    configured = cookieConfigured,
-                    notice = cookieNotice,
-                    savedTick = cookieSavedTick,
-                    onSave = onSaveCookie,
-                    onDelete = onDeleteCookie,
-                    onDismissNotice = onDismissCookieNotice,
-                )
-            }
-            SettingsSection.MODELS -> {
-                SettingRow(
-                    title = "模型管理",
-                    subtitle = if (providers.isEmpty()) "未配置服务商" else "已配置 " + providers.size + " 个服务商",
-                    onClick = onOpenModels,
-                    showChevron = onOpenModels != null,
-                ) {
-                    if (onOpenModels == null) {
-                        Text(
-                            text = "未接入",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extra.textTertiary,
-                        )
-                    }
-                }
-                HairlineDivider()
-                ChoiceSettingRow(title = "默认总结模型") {
-                    ModelDefaultOptions(
-                        providers = providers,
-                        selectedId = summaryDefaultId,
-                        onSelect = onDefaultSummaryProvider,
-                    )
-                }
-                HairlineDivider()
-                ChoiceSettingRow(title = "默认对话模型") {
-                    ModelDefaultOptions(
-                        providers = providers,
-                        selectedId = chatDefaultId,
-                        onSelect = onDefaultChatProvider,
-                    )
-                }
-            }
-            SettingsSection.WORKBUDDY -> {
-                WorkBuddyAccountSection(
-                    state = workBuddy,
-                    modelCount = workBuddyModelCount,
-                    onStartLogin = onWorkBuddyStartLogin,
-                    onCancelLogin = onWorkBuddyCancelLogin,
-                    onLogout = onWorkBuddyLogout,
-                    onRefreshModels = onWorkBuddyRefreshModels,
-                    onDismissNotice = onDismissWorkBuddyNotice,
-                )
-            }
-            SettingsSection.DOWNLOAD -> {
-                ChoiceSettingRow(title = "下载并发") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.md),
-                    ) {
-                        Slider(
-                            value = preferences.downloadConcurrency.toFloat(),
-                            onValueChange = { onDownloadConcurrency(it.roundToInt()) },
-                            valueRange = CONCURRENCY_MIN.toFloat()..CONCURRENCY_MAX.toFloat(),
-                            steps = CONCURRENCY_MAX - CONCURRENCY_MIN - 1,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = preferences.downloadConcurrency.toString() + " 路",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = extra.textPrimary,
-                        )
-                    }
-                }
-                HairlineDivider()
-                val currentChunkBytes = preferences.downloadChunkSizeBytes
-                val chunkOptions = if (
-                    currentChunkBytes in CHUNK_SIZE_OPTIONS_BYTES || currentChunkBytes <= 0L
-                ) {
-                    CHUNK_SIZE_OPTIONS_BYTES
-                } else {
-                    (CHUNK_SIZE_OPTIONS_BYTES + currentChunkBytes).sorted()
-                }
-                ChoiceSettingRow(
-                    title = "分块大小",
-                    subtitle = "当前 " + formatChunkSize(currentChunkBytes),
-                ) {
-                    SelectPillGroup {
-                        chunkOptions.forEach { bytes ->
-                            SelectPill(
-                                label = formatChunkSize(bytes),
-                                isSelected = currentChunkBytes == bytes,
-                                onClick = { onChunkSize(bytes) },
-                            )
-                        }
-                    }
-                }
-                HairlineDivider()
-                SettingRow(title = "仅 Wi-Fi 下载") {
-                    Switch(
-                        checked = preferences.wifiOnlyDownload,
-                        onCheckedChange = onWifiOnly,
-                    )
-                }
-            }
-            SettingsSection.HISTORY -> {
-                SettingRow(title = "清空转写稿、总结与对话") {
-                    TextButton(
-                        onClick = { confirmClearHistory = true },
-                        contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                    ) {
-                        Text(
-                            text = "清空",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = extra.danger,
-                        )
-                    }
-                }
-                if (historyNotice != null) {
-                    Text(
-                        text = historyNotice,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = Space.xs),
-                    )
-                }
-            }
-            SettingsSection.ABOUT -> {
-                SettingRow(title = "BiliMind") {
-                    Text(
-                        text = appVersion.ifBlank { "—" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = extra.textSecondary,
-                    )
-                }
-            }
-        }
+    val appearanceContent: @Composable () -> Unit = {
+        AppearanceGroup(
+            preferences = preferences,
+            amoledEnabled = amoledEnabled,
+            onDarkMode = onDarkMode,
+            onAmoled = onAmoled,
+        )
+    }
+    val videoContent: @Composable () -> Unit = {
+        VideoGroup(
+            preferences = preferences,
+            onLastParseMode = onLastParseMode,
+            onDownloadConcurrency = onDownloadConcurrency,
+            onChunkSize = onChunkSize,
+            onWifiOnly = onWifiOnly,
+            onKeepTempFiles = onKeepTempFiles,
+        )
+    }
+    val accountContent: @Composable () -> Unit = {
+        WorkBuddyGroup(
+            state = workBuddy,
+            modelCount = workBuddyModelCount,
+            onStartLogin = onWorkBuddyStartLogin,
+            onCancelLogin = onWorkBuddyCancelLogin,
+            onLogout = onWorkBuddyLogout,
+            onRefreshModels = onWorkBuddyRefreshModels,
+            onDismissNotice = onDismissWorkBuddyNotice,
+        )
+    }
+    val modelsContent: @Composable () -> Unit = {
+        ModelsGroup(
+            providers = providers,
+            onOpenModels = onOpenModels,
+            summaryDefaultId = summaryDefaultId,
+            chatDefaultId = chatDefaultId,
+            onDefaultSummaryProvider = onDefaultSummaryProvider,
+            onDefaultChatProvider = onDefaultChatProvider,
+        )
+    }
+    val cookieContent: @Composable () -> Unit = {
+        CookieGroup(
+            configured = cookieConfigured,
+            notice = cookieNotice,
+            savedTick = cookieSavedTick,
+            onSave = onSaveCookie,
+            onDelete = onDeleteCookie,
+            onDismissNotice = onDismissCookieNotice,
+        )
+    }
+    val otherContent: @Composable () -> Unit = {
+        OtherGroup(
+            appVersion = appVersion,
+            historyNotice = historyNotice,
+            onClearHistoryClick = { confirmClearHistory = true },
+        )
     }
 
     Column(
@@ -492,390 +332,647 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        TopBar(title = "", onBack = onBack, showDivider = false)
+        BiliTopBar(title = "", onBack = onBack, showDivider = false)
+
+        // 大标题固定在顶部，内容区滚动；宽屏时分两栏，各自独立滚动。
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = if (expanded) Layout.wideContentWidth else adaptive.contentMaxWidth)
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.screenGutter),
+            ) {
+                LargeTitleHeader(
+                    title = "设置",
+                    modifier = Modifier.padding(top = Space.xs, bottom = Space.sm),
+                )
+                errorBlock()
+            }
+        }
 
         if (expanded) {
-            Row(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Column(
+                Row(
                     modifier = Modifier
-                        .width(adaptive.sidebarWidth)
+                        .widthIn(max = Layout.wideContentWidth)
+                        .fillMaxWidth()
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Space.md),
-                    verticalArrangement = Arrangement.spacedBy(Space.xs),
+                        .padding(horizontal = adaptive.screenGutter),
                 ) {
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = extra.textPrimary,
-                        modifier = Modifier.padding(start = Space.sm, top = Space.sm, bottom = Space.md),
-                    )
-                    SettingsSection.entries.forEach { section ->
-                        val selected = section == selectedSection
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = adaptive.touchTarget)
-                                .clip(VariableCornerShape(Radius.md))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                    else Color.Transparent,
-                                )
-                                .clickable { selectedSectionName = section.name }
-                                .padding(horizontal = Space.lg, vertical = Space.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = section.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else extra.textPrimary,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(Space.xl))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(extra.hairline),
-                )
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    ReadingColumn(
-                        maxWidth = 760.dp,
-                        modifier = Modifier.padding(bottom = Space.huge),
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = Space.huge),
                     ) {
-                        Text(
-                            text = selectedSection.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = extra.textPrimary,
-                            modifier = Modifier.padding(top = Space.lg, bottom = Space.md),
-                        )
-                        errorBlock()
-                        SettingsCard {
-                            sectionContent(selectedSection)
-                        }
+                        appearanceContent()
+                        videoContent()
+                    }
+                    Spacer(Modifier.width(Space.xl))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = Space.huge),
+                    ) {
+                        accountContent()
+                        modelsContent()
+                        cookieContent()
+                        otherContent()
                     }
                 }
             }
         } else {
-            Column(
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                ReadingColumn(modifier = Modifier.padding(bottom = Space.huge)) {
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = extra.textPrimary,
-                        modifier = Modifier.padding(top = Space.xs, bottom = Space.md),
-                    )
-                    errorBlock()
-                    SettingsSection.entries.forEach { section ->
-                        SectionLabel(
-                            text = section.title,
-                            modifier = Modifier.padding(
-                                start = adaptive.cardPadding,
-                                end = adaptive.cardPadding,
-                                top = Space.xl,
-                                bottom = Space.sm,
-                            ),
-                        )
-                        SettingsCard {
-                            sectionContent(section)
-                        }
-                    }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = adaptive.contentMaxWidth)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = adaptive.screenGutter, vertical = Space.xs)
+                        .padding(bottom = Space.huge),
+                ) {
+                    accountContent()
+                    appearanceContent()
+                    videoContent()
+                    modelsContent()
+                    cookieContent()
+                    otherContent()
                 }
             }
         }
     }
 
     if (confirmClearHistory) {
-        AlertDialog(
-            onDismissRequest = { confirmClearHistory = false },
-            shape = VariableCornerShape(Radius.lg),
-            title = { Text("清空历史记录？") },
-            text = { Text("将删除全部转写稿、AI 总结与对话记录，且无法恢复。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClearHistory = false
-                    onClearHistory()
-                }) { Text("清空", color = extra.danger) }
+        BiliAlertDialog(
+            title = "清空历史记录？",
+            message = "将删除全部转写稿、AI 总结与对话记录，且无法恢复。",
+            confirmLabel = "清空",
+            onConfirm = {
+                confirmClearHistory = false
+                onClearHistory()
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClearHistory = false }) { Text("取消") }
-            },
+            onDismiss = { confirmClearHistory = false },
+            destructive = true,
         )
     }
 }
 
 // ---------------------------------------------------------------------------
-// 私有小组件
+// 分组
 // ---------------------------------------------------------------------------
 
-/** iPad 设置风格的分组卡片：变曲率圆角、表面色、行内分隔线。 */
+/** 分组标题 + 新组件分组卡片（无阴影、变曲率圆角）。 */
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsGroup(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val adaptive = LocalAdaptiveSizes.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(VariableCornerShape(Radius.lg))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = adaptive.cardPadding),
-        content = content,
-    )
+            .padding(top = Space.xl),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        SectionHeader(
+            title = title,
+            modifier = Modifier.padding(horizontal = adaptive.cardPadding),
+        )
+        GroupedSurface {
+            content()
+        }
+    }
 }
 
-/**
- * Apple 分段控件：浅色轨道 + 白色滑块，单选语义。
- *
- * 为什么不用一排药丸：外观、解析模式都是 2–3 个互斥档位，分段控件能一眼看出
- * 「当前在哪一档」，也不需要在文字后面猜哪个是已选。
- */
 @Composable
-private fun <T> AppleSegmentedControl(
-    options: List<T>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    label: (T) -> String,
-    modifier: Modifier = Modifier,
+private fun AppearanceGroup(
+    preferences: UserPreferences,
+    amoledEnabled: Boolean,
+    onDarkMode: (DarkMode) -> Unit,
+    onAmoled: (Boolean) -> Unit,
+) {
+    SettingsGroup(title = "外观") {
+        ChoiceBlock(title = "主题") {
+            SegmentedControl(
+                options = DarkMode.entries.map(::darkModeLabel),
+                selectedIndex = DarkMode.entries.indexOf(preferences.darkMode).coerceAtLeast(0),
+                onSelect = { index -> onDarkMode(DarkMode.entries[index]) },
+            )
+        }
+        SettingSwitchRow(
+            title = "AMOLED 纯黑背景",
+            checked = preferences.amoledBlack,
+            onCheckedChange = onAmoled,
+            enabled = amoledEnabled,
+            showDivider = false,
+        )
+    }
+}
+
+@Composable
+private fun VideoGroup(
+    preferences: UserPreferences,
+    onLastParseMode: (ParseMode) -> Unit,
+    onDownloadConcurrency: (Int) -> Unit,
+    onChunkSize: (Long) -> Unit,
+    onWifiOnly: (Boolean) -> Unit,
+    onKeepTempFiles: (Boolean) -> Unit,
+) {
+    val currentChunkBytes = preferences.downloadChunkSizeBytes
+    val chunkOptions = if (
+        currentChunkBytes in CHUNK_SIZE_OPTIONS_BYTES || currentChunkBytes <= 0L
+    ) {
+        CHUNK_SIZE_OPTIONS_BYTES
+    } else {
+        (CHUNK_SIZE_OPTIONS_BYTES + currentChunkBytes).sorted()
+    }
+
+    SettingsGroup(title = "视频处理") {
+        ChoiceBlock(title = "默认解析模式") {
+            SegmentedControl(
+                options = ParseMode.entries.map(::parseModeLabel),
+                selectedIndex = ParseMode.entries.indexOf(preferences.lastParseMode).coerceAtLeast(0),
+                onSelect = { index -> onLastParseMode(ParseMode.entries[index]) },
+            )
+        }
+        ChoiceBlock(
+            title = "下载并发",
+            trailingText = preferences.downloadConcurrency.toString() + " 路",
+        ) {
+            Slider(
+                value = preferences.downloadConcurrency.toFloat(),
+                onValueChange = { onDownloadConcurrency(it.roundToInt()) },
+                valueRange = CONCURRENCY_MIN.toFloat()..CONCURRENCY_MAX.toFloat(),
+                steps = CONCURRENCY_MAX - CONCURRENCY_MIN - 1,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        ChoiceBlock(
+            title = "分块大小",
+            trailingText = formatChunkSize(currentChunkBytes),
+        ) {
+            SegmentedControl(
+                options = chunkOptions.map(::formatChunkSize),
+                selectedIndex = chunkOptions.indexOf(currentChunkBytes).coerceAtLeast(0),
+                onSelect = { index -> onChunkSize(chunkOptions[index]) },
+            )
+        }
+        SettingSwitchRow(
+            title = "仅 Wi-Fi 下载",
+            checked = preferences.wifiOnlyDownload,
+            onCheckedChange = onWifiOnly,
+        )
+        SettingSwitchRow(
+            title = "保留临时文件",
+            checked = preferences.keepTempFiles,
+            onCheckedChange = onKeepTempFiles,
+        )
+        GroupedRow(
+            title = "阅读偏好",
+            subtitle = "字号 " + formatScale(preferences.readerFontScale) +
+                "× · 行高 " + formatScale(preferences.readerLineHeightScale) +
+                "× · 段距 " + preferences.readerParagraphGapDp + " dp",
+            showDivider = false,
+        )
+    }
+}
+
+@Composable
+private fun ModelsGroup(
+    providers: List<AiProviderConfig>,
+    onOpenModels: (() -> Unit)?,
+    summaryDefaultId: String,
+    chatDefaultId: String,
+    onDefaultSummaryProvider: (String) -> Unit,
+    onDefaultChatProvider: (String) -> Unit,
+) {
+    SettingsGroup(title = "模型管理") {
+        if (onOpenModels != null) {
+            GroupedRow(
+                title = "模型管理",
+                subtitle = if (providers.isEmpty()) {
+                    "未配置服务商"
+                } else {
+                    "已配置 " + providers.size + " 个服务商"
+                },
+                trailingIcon = Icons.Outlined.KeyboardArrowRight,
+                onClick = onOpenModels,
+                showDivider = true,
+            )
+        } else {
+            GroupedRow(
+                title = "模型管理",
+                trailingText = "未接入",
+                showDivider = true,
+            )
+        }
+        ChoiceBlock(title = "默认总结模型") {
+            ModelDefaultOptions(
+                providers = providers,
+                selectedId = summaryDefaultId,
+                onSelect = onDefaultSummaryProvider,
+            )
+        }
+        ChoiceBlock(title = "默认对话模型", showDivider = false) {
+            ModelDefaultOptions(
+                providers = providers,
+                selectedId = chatDefaultId,
+                onSelect = onDefaultChatProvider,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CookieGroup(
+    configured: Boolean,
+    notice: String?,
+    savedTick: Int,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit,
+    onDismissNotice: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(VariableCornerShape(Radius.sm))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(2.dp)
-            .selectableGroup(),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            options.forEach { option ->
-                val isSelected = option == selected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 36.dp)
-                        .clip(VariableCornerShape(Radius.xs))
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                        )
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.RadioButton,
-                            onClick = { onSelect(option) },
-                        )
-                        .padding(horizontal = Space.xs, vertical = Space.sm),
-                    contentAlignment = Alignment.Center,
-                ) {
+    val adaptive = LocalAdaptiveSizes.current
+    // 不用 rememberSaveable：Cookie 是登录凭据，不该进入系统保存的实例状态（可能落盘）。
+    var draft by remember { mutableStateOf("") }
+
+    // 每次成功保存 savedTick +1，只清成功的那一次；失败时保留草稿。
+    LaunchedEffect(savedTick) {
+        if (savedTick > 0) draft = ""
+    }
+
+    SettingsGroup(title = "B站 Cookie") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = adaptive.cardPadding, vertical = Space.md),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Badge(
+                    text = if (configured) "已配置" else "未配置",
+                    tone = if (configured) PillTone.SUCCESS else PillTone.NEUTRAL,
+                )
+                Spacer(Modifier.width(Space.sm))
+                Text(
+                    text = if (configured) "已保存到加密存储" else "粘贴 Cookie 以启用登录态",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            SecretTextField(
+                value = draft,
+                onValueChange = { value ->
+                    draft = value
+                    // 用户重新输入时收起上一次的成功回执。
+                    if (notice != null) onDismissNotice()
+                },
+                placeholder = "粘贴 SESSDATA 等 Cookie（留空不修改）",
+            )
+            PrimaryButton(
+                text = "保存 Cookie",
+                onClick = { onSave(draft) },
+                enabled = draft.isNotBlank(),
+            )
+            if (configured) {
+                TextAction(
+                    text = "删除已保存的 Cookie",
+                    onClick = onDelete,
+                    destructive = true,
+                )
+            }
+            if (!notice.isNullOrBlank()) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.success,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OtherGroup(
+    appVersion: String,
+    historyNotice: String?,
+    onClearHistoryClick: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    SettingsGroup(title = "其他") {
+        GroupedRow(
+            title = "关于版本",
+            trailingText = appVersion.ifBlank { "—" },
+            showDivider = true,
+        )
+        GroupedRow(
+            title = "清空历史",
+            subtitle = "转写稿、总结与对话",
+            trailingIcon = Icons.Outlined.KeyboardArrowRight,
+            onClick = onClearHistoryClick,
+            destructive = true,
+            showDivider = false,
+        )
+        if (!historyNotice.isNullOrBlank()) {
+            Text(
+                text = historyNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(
+                    horizontal = adaptive.cardPadding,
+                    vertical = Space.sm,
+                ),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 账号分区
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkBuddyGroup(
+    state: WorkBuddyUiState,
+    modelCount: Int,
+    onStartLogin: () -> Unit,
+    onCancelLogin: () -> Unit,
+    onLogout: () -> Unit,
+    onRefreshModels: () -> Unit,
+    onDismissNotice: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+
+    SettingsGroup(title = "账户") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = adaptive.cardPadding, vertical = Space.md),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "WorkBuddy",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = extra.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                WorkBuddyStatusBadge(state)
+            }
+
+            if (!state.available) {
+                Text(
+                    text = "未接入",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.textTertiary,
+                )
+            } else {
+                if (state.account.loggedIn) {
                     Text(
-                        text = label(option),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (isSelected) extra.textPrimary else extra.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = buildWorkBuddyAccountLine(state.account),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
                     )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    when {
+                        state.authorizing -> {
+                            TextAction(
+                                text = "取消授权",
+                                onClick = onCancelLogin,
+                                destructive = true,
+                            )
+                        }
+                        state.account.loggedIn -> {
+                            if (isWorkBuddyExpired(state.account)) {
+                                // 授权过期后旧的 token 已不能用；重新授权会覆盖旧凭据，不必先退出。
+                                TextAction(
+                                    text = "重新连接",
+                                    onClick = onStartLogin,
+                                    enabled = !state.loading,
+                                )
+                            }
+                            TextAction(
+                                text = "退出登录",
+                                onClick = onLogout,
+                                enabled = !state.loading,
+                                destructive = true,
+                            )
+                            // 目录可能随订阅/灰度变化，也可能上次同步失败；这里给出显式刷新入口。
+                            TextAction(
+                                text = if (state.modelSyncing) "同步中…" else "刷新模型",
+                                onClick = onRefreshModels,
+                                enabled = !state.loading && !state.modelSyncing,
+                            )
+                        }
+                        else -> {
+                            PrimaryButton(
+                                text = "连接 WorkBuddy",
+                                onClick = onStartLogin,
+                                enabled = !state.loading,
+                                loading = state.loading,
+                            )
+                        }
+                    }
+                }
+                when {
+                    state.account.loggedIn && state.modelSyncing -> {
+                        Text(
+                            text = "正在同步模型目录…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extra.textSecondary,
+                        )
+                    }
+                    state.account.loggedIn && state.modelSyncError == null && modelCount > 0 -> {
+                        Text(
+                            text = "已同步 " + modelCount + " 个模型",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extra.textSecondary,
+                        )
+                    }
+                    state.account.loggedIn && state.modelSyncError == null -> {
+                        Text(
+                            text = "尚未同步模型，可点「刷新模型」",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extra.textTertiary,
+                        )
+                    }
+                }
+            }
+
+            // 账号回执与模型同步回执分开展示：两者可能同时存在，合并会互相覆盖。
+            val accountText = state.notice ?: state.accountError
+            val syncText = state.modelSyncError ?: state.modelSyncNotice
+            val accountTextIsError = accountText != null && state.notice == null
+            val syncTextIsError = syncText != null && state.modelSyncError != null
+            if (!accountText.isNullOrBlank() || !syncText.isNullOrBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    if (!accountText.isNullOrBlank()) {
+                        Text(
+                            text = accountText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (accountTextIsError) extra.danger else extra.textSecondary,
+                        )
+                    }
+                    if (!syncText.isNullOrBlank()) {
+                        Text(
+                            text = syncText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (syncTextIsError) extra.danger else extra.textSecondary,
+                        )
+                    }
+                    TextAction(text = "知道了", onClick = onDismissNotice)
                 }
             }
         }
     }
 }
 
-private enum class SettingsSection(val title: String) {
-    APPEARANCE("外观"),
-    VIDEO("视频处理"),
-    BILI_ACCOUNT("B站账号"),
-    MODELS("AI 模型"),
-    WORKBUDDY("WorkBuddy 账号"),
-    DOWNLOAD("下载管理"),
-    HISTORY("历史记录"),
-    ABOUT("关于"),
+@Composable
+private fun WorkBuddyStatusBadge(state: WorkBuddyUiState) {
+    val text: String
+    val tone: PillTone
+    when {
+        !state.available -> {
+            text = "不可用"
+            tone = PillTone.NEUTRAL
+        }
+        state.authorizing -> {
+            text = "授权中"
+            tone = PillTone.WARNING
+        }
+        state.loading -> {
+            text = "读取中"
+            tone = PillTone.NEUTRAL
+        }
+        state.account.loggedIn && isWorkBuddyExpired(state.account) -> {
+            text = "已过期"
+            tone = PillTone.WARNING
+        }
+        state.account.loggedIn -> {
+            text = "已连接"
+            tone = PillTone.SUCCESS
+        }
+        else -> {
+            text = "未连接"
+            tone = PillTone.NEUTRAL
+        }
+    }
+    Badge(text = text, tone = tone)
 }
 
-/**
- * 开关行：左侧标题 + 副标题，右侧开关。
- *
- * [enabled] 为 false 时整行降透明度并把标题压灰：开关本身不可点、原因也写在副标题里，
- * 用户不会去猜「为什么点了没反应」。
- */
+// ---------------------------------------------------------------------------
+// 通用行组件
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun SettingRow(
+private fun SettingSwitchRow(
     title: String,
-    subtitle: String? = null,
-    modifier: Modifier = Modifier,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
-    onClick: (() -> Unit)? = null,
-    showChevron: Boolean = false,
-    control: (@Composable () -> Unit)? = null,
+    showDivider: Boolean = true,
 ) {
     val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = adaptive.listRowMinHeight)
-            .then(
-                if (onClick != null && enabled) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(vertical = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .alpha(if (enabled) 1f else 0.5f),
+                .fillMaxWidth()
+                .heightIn(min = adaptive.listRowMinHeight)
+                .padding(horizontal = adaptive.cardPadding, vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) extra.textPrimary else extra.textTertiary,
+                modifier = Modifier.weight(1f),
             )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (enabled) extra.textSecondary else extra.textTertiary,
-                )
-            }
-        }
-        if (showChevron) {
-            Spacer(Modifier.width(Space.xs))
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = extra.textTertiary,
-                modifier = Modifier.size(adaptive.icon),
-            )
-        }
-        if (control != null) {
             Spacer(Modifier.width(Space.md))
-            Box(modifier = Modifier.alpha(if (enabled) 1f else 0.5f)) {
-                control()
-            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+            )
+        }
+        if (showDivider) {
+            GroupedDivider(startInset = adaptive.cardPadding)
         }
     }
 }
 
-/**
- * 选择行：标题 + 副标题在上，选项（药丸组 / 状态行）在下。
- *
- * 为什么不用「左标题右控件」：并发有 8 个选项、模型列表可能十几个服务商，
- * 挤在右栏在手机宽度下必然换行或截断；上下排布对长中文副标题也更友好。
- */
 @Composable
-private fun ChoiceSettingRow(
+private fun ChoiceBlock(
     title: String,
-    subtitle: String? = null,
-    modifier: Modifier = Modifier,
+    trailingText: String? = null,
+    showDivider: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = Space.sm),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = extra.textPrimary,
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
-            )
+    val adaptive = LocalAdaptiveSizes.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = adaptive.cardPadding, vertical = Space.md),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = extra.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!trailingText.isNullOrBlank()) {
+                    Spacer(Modifier.width(Space.sm))
+                    Text(
+                        text = trailingText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textSecondary,
+                    )
+                }
+            }
+            content()
         }
-        Spacer(Modifier.height(Space.sm))
-        content()
+        if (showDivider) {
+            GroupedDivider(startInset = adaptive.cardPadding)
+        }
     }
 }
 
 /**
- * 自动换行的药丸组。
+ * 默认模型选择：状态徽标 + 当前选项 + 可展开的服务商列表。
  *
- * 用 [FlowRow] 而不是横向滚动：手机竖屏宽度放不下 8 个并发档位或一长串服务商名，
- * 换行后所有选项都在视野里，不需要用户猜到右边还有内容。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SelectPillGroup(content: @Composable FlowRowScope.() -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        verticalArrangement = Arrangement.spacedBy(Space.sm),
-        content = content,
-    )
-}
-
-/**
- * 单选药丸：选中 = 磁石青描边 + 淡底色；未选中 = 表面底 + 细线描边。
- *
- * 单选框语义（Role.RadioButton + selected）让 TalkBack 能读出「已选中」，
- * 不是只靠颜色区分；这也是这里不用普通 TextButton 的原因。
- */
-@Composable
-private fun SelectPill(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    val extra = LocalBiliMindExtra.current
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = VariableCornerShape(Radius.pill)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(
-                color = if (isSelected) {
-                    accent.copy(alpha = 0.14f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                shape = shape,
-            )
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics { this.selected = isSelected }
-            .padding(horizontal = Space.md, vertical = Space.sm),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (isSelected) accent else extra.textSecondary,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * 默认模型选择：状态行（当前 / 未指定 / 已失效）+ 服务商药丸组。
- *
- * 「已失效」分支真实存在：用户删掉模型页里的某个服务商后，偏好里的 id 或数据库标记
- * 可能指向已不存在的数据；这时必须明说并让用户重选，而不是让所有药丸都未选中、
- * 看起来像「什么也没选」。
+ * 「已失效」分支真实存在：用户删掉服务商后偏好/数据库标记可能指向已不存在的数据，
+ * 必须明说并让用户重选，而不是看起来像「什么也没选」。
  */
 @Composable
 private fun ModelDefaultOptions(
@@ -884,24 +981,27 @@ private fun ModelDefaultOptions(
     onSelect: (String) -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     val selected = providers.firstOrNull { it.id == selectedId }
     val dangling = selectedId.isNotBlank() && providers.isNotEmpty() && selected == null
     var expanded by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(VariableCornerShape(Radius.sm))
+                .heightIn(min = adaptive.buttonMinHeight)
+                .clip(VariableCornerShape(Radius.md))
+                .background(extra.surfaceElevated)
                 .clickable(enabled = providers.isNotEmpty()) { expanded = !expanded }
-                .padding(horizontal = Space.xs, vertical = Space.xs),
+                .padding(horizontal = Space.md, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when {
-                selected != null -> StatusPill(text = "已选", tone = PillTone.ACCENT)
-                dangling -> StatusPill(text = "已失效", tone = PillTone.WARNING)
-                selectedId.isNotBlank() -> StatusPill(text = "已选", tone = PillTone.ACCENT)
-                else -> StatusPill(text = "未指定", tone = PillTone.NEUTRAL)
+                selected != null -> Badge(text = "已选", tone = PillTone.ACCENT)
+                dangling -> Badge(text = "已失效", tone = PillTone.WARNING)
+                selectedId.isNotBlank() -> Badge(text = "已选", tone = PillTone.ACCENT)
+                else -> Badge(text = "未指定", tone = PillTone.NEUTRAL)
             }
             Spacer(Modifier.width(Space.sm))
             Text(
@@ -911,8 +1011,10 @@ private fun ModelDefaultOptions(
                     selectedId.isNotBlank() -> selectedId
                     else -> "未选择"
                 },
-                style = MaterialTheme.typography.titleSmall,
-                color = if (dangling) extra.warning else extra.textTertiary,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (dangling) extra.warning else extra.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (providers.isNotEmpty()) {
@@ -924,7 +1026,7 @@ private fun ModelDefaultOptions(
                     },
                     contentDescription = if (expanded) "收起" else "展开",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(LocalAdaptiveSizes.current.icon),
+                    modifier = Modifier.size(adaptive.icon),
                 )
             }
         }
@@ -933,7 +1035,7 @@ private fun ModelDefaultOptions(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(VariableCornerShape(Radius.md))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .background(extra.surfaceElevated)
                     .padding(Space.xs),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -942,10 +1044,10 @@ private fun ModelDefaultOptions(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = adaptive.touchTarget)
                             .clip(VariableCornerShape(Radius.sm))
                             .background(
-                                if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                if (isSelected) extra.surfaceMuted else Color.Transparent,
                             )
                             .clickable(role = Role.RadioButton) {
                                 onSelect(provider.id)
@@ -977,7 +1079,7 @@ private fun ModelDefaultOptions(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(LocalAdaptiveSizes.current.icon),
+                                modifier = Modifier.size(adaptive.icon),
                             )
                         }
                     }
@@ -988,318 +1090,49 @@ private fun ModelDefaultOptions(
 }
 
 /**
- * B站 Cookie 设置块：状态 + 遮蔽输入 + 保存 / 删除。
- *
- * 三条安全约束（与模型页的 API Key 同一套思路）：
- * 1. 输入框永远从空开始，**不回填**已保存的 Cookie——连掩码也不回填，掩码同样泄漏长度与前缀；
- * 2. 用 [PasswordVisualTransformation] 遮蔽输入，草稿用 `remember` 而不是 `rememberSaveable`：
- *    后者会把凭据写进系统保存的实例状态，可能落盘或被跨进程带出；
- * 3. 只有保存成功（[savedTick] 递增）才清空输入草稿；失败时保留内容，用户不用重新复制。
- *
- * 为什么「留空不修改」：输入为空时保存按钮禁用，ViewModel 里再兜一次底；删除只能点
- * 「删除已保存的 Cookie」，误点保存不会把已配好的 Cookie 清掉。
+ * 遮蔽输入框：与 BiliTextField 同一视觉语言，但额外支持 PasswordVisualTransformation。
+ * BiliTextField 没有 visualTransformation 参数，凭据字段必须遮蔽，不能退化成明文。
  */
 @Composable
-private fun CookieSettingRow(
-    configured: Boolean,
-    notice: String?,
-    savedTick: Int,
-    onSave: (String) -> Unit,
-    onDelete: () -> Unit,
-    onDismissNotice: () -> Unit,
+private fun SecretTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    enabled: Boolean = true,
 ) {
     val extra = LocalBiliMindExtra.current
-    // 不用 rememberSaveable：Cookie 是登录凭据，不该进入系统保存的实例状态（可能落盘）。
-    var draft by remember { mutableStateOf("") }
-
-    // 每次成功保存 savedTick +1，只清成功的那一次；失败时保留草稿。
-    // 首次进入或旋转重建时 tick 可能已大于 0，但草稿本来就是空的，清空无副作用。
-    LaunchedEffect(savedTick) {
-        if (savedTick > 0) draft = ""
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.sm),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = extra.textPrimary),
+        placeholder = {
             Text(
-                text = "B站 Cookie",
-                style = MaterialTheme.typography.titleMedium,
-                color = extra.textPrimary,
-            )
-            Spacer(Modifier.width(Space.sm))
-            StatusPill(
-                text = if (configured) "已配置" else "未配置",
-                tone = if (configured) PillTone.SUCCESS else PillTone.NEUTRAL,
-            )
-        }
-        OutlinedTextField(
-            value = draft,
-            onValueChange = { value ->
-                draft = value
-                // 用户重新输入时收起上一次的成功回执，避免「已保存」和正在编辑的新值同时出现。
-                if (notice != null) onDismissNotice()
-            },
-            placeholder = {
-                Text(
-                    text = "粘贴 SESSDATA 等 Cookie（留空不修改）",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extra.textTertiary,
-                )
-            },
-            singleLine = true,
-            shape = VariableCornerShape(Radius.sm),
-            // 设置页可能被旁人看到或被录屏；Cookie 等价于登录凭据，绝不显示明文。
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                onClick = { onSave(draft) },
-                enabled = draft.isNotBlank(),
-                contentPadding = PaddingValues(horizontal = Space.sm),
-            ) {
-                Text(
-                    text = "保存 Cookie",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (draft.isNotBlank()) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        extra.textTertiary
-                    },
-                )
-            }
-            if (configured) {
-                TextButton(
-                    onClick = onDelete,
-                    contentPadding = PaddingValues(horizontal = Space.sm),
-                ) {
-                    Text(
-                        text = "删除已保存的 Cookie",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extra.danger,
-                    )
-                }
-            }
-        }
-        if (!notice.isNullOrBlank()) {
-            Text(
-                text = notice,
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.success,
-            )
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// WorkBuddy 账号分区
-// ---------------------------------------------------------------------------
-
-/**
- * WorkBuddy 账号分区：连接状态 + 发起/取消授权 + 退出 + 能力与资质限制说明。
- *
- * 为什么把限制说明写在分区里而不是只在文档里：开放平台没有「手机 App / Web 应用」类第三方
- * 应用资质（docs/02-风险清单.md R-01），本项目只能按「硬件接入」注册，审核可能不过；
- * 且授权后 capabilities 也受限（docs/01-技术实施方案.md 6.5：不支持选择模型、不支持使用
- * 你的积分、不支持多轮 messages 数组）。不提前说清楚，用户遇到授权失败时只会以为是自己
- * 操作错了，或者以为连接成功后能当通用大模型用。
- */
-@Composable
-private fun WorkBuddyAccountSection(
-    state: WorkBuddyUiState,
-    modelCount: Int,
-    onStartLogin: () -> Unit,
-    onCancelLogin: () -> Unit,
-    onLogout: () -> Unit,
-    onRefreshModels: () -> Unit,
-    onDismissNotice: () -> Unit,
-) {
-    val extra = LocalBiliMindExtra.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.sm),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "账号状态",
-                style = MaterialTheme.typography.titleSmall,
-                color = extra.textPrimary,
-            )
-            Spacer(Modifier.width(Space.sm))
-            when {
-                !state.available -> StatusPill(text = "不可用", tone = PillTone.NEUTRAL)
-                state.authorizing -> StatusPill(text = "授权中", tone = PillTone.WARNING)
-                state.loading -> StatusPill(text = "读取中", tone = PillTone.NEUTRAL)
-                state.account.loggedIn && isWorkBuddyExpired(state.account) ->
-                    StatusPill(text = "已过期", tone = PillTone.WARNING)
-                state.account.loggedIn -> StatusPill(text = "已连接", tone = PillTone.SUCCESS)
-                else -> StatusPill(text = "未连接", tone = PillTone.NEUTRAL)
-            }
-        }
-        if (!state.available) {
-            Text(
-                text = "未接入",
-                style = MaterialTheme.typography.titleSmall,
+                text = placeholder,
+                style = MaterialTheme.typography.bodyLarge,
                 color = extra.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    state.authorizing -> {
-                        TextButton(
-                            onClick = onCancelLogin,
-                            contentPadding = PaddingValues(horizontal = Space.sm),
-                        ) {
-                            Text(
-                                text = "取消授权",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = extra.danger,
-                            )
-                        }
-                    }
-                    state.account.loggedIn -> {
-                        if (isWorkBuddyExpired(state.account)) {
-                            // 授权过期后旧的 token 已不能用；重新授权会覆盖旧凭据，不必先退出。
-                            TextButton(
-                                onClick = onStartLogin,
-                                enabled = !state.loading,
-                                contentPadding = PaddingValues(horizontal = Space.sm),
-                            ) {
-                                Text(
-                                    text = "重新连接",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (state.loading) {
-                                        extra.textTertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = onLogout,
-                            enabled = !state.loading,
-                            contentPadding = PaddingValues(horizontal = Space.sm),
-                        ) {
-                            Text(
-                                text = "退出登录",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (state.loading) extra.textTertiary else extra.danger,
-                            )
-                        }
-                        // 目录可能随订阅/灰度变化，也可能上次同步失败；这里给出显式刷新入口。
-                        TextButton(
-                            onClick = onRefreshModels,
-                            enabled = !state.loading && !state.modelSyncing,
-                            contentPadding = PaddingValues(horizontal = Space.sm),
-                        ) {
-                            Text(
-                                text = if (state.modelSyncing) "同步中…" else "刷新模型",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (state.loading || state.modelSyncing) {
-                                    extra.textTertiary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
-                        }
-                    }
-                    else -> {
-                        TextButton(
-                            onClick = onStartLogin,
-                            enabled = !state.loading,
-                            contentPadding = PaddingValues(horizontal = Space.sm),
-                        ) {
-                            Text(
-                                text = "连接 WorkBuddy",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (state.loading) {
-                                    extra.textTertiary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.account.loggedIn) {
-                Text(
-                    text = buildWorkBuddyAccountLine(state.account),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extra.textSecondary,
-                )
-            }
-            when {
-                state.account.loggedIn && state.modelSyncing -> {
-                    Text(
-                        text = "正在同步 WorkBuddy 模型目录…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                    )
-                }
-                state.account.loggedIn && state.modelSyncError == null && modelCount > 0 -> {
-                    Text(
-                        text = "已同步 WorkBuddy 模型 " + modelCount + " 个",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textSecondary,
-                    )
-                }
-                state.account.loggedIn && state.modelSyncError == null -> {
-                    Text(
-                        text = "尚未同步 WorkBuddy 模型，可点「刷新模型」重试",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extra.textTertiary,
-                    )
-                }
-            }
-        }
-
-        // 账号回执与模型同步回执分开展示：两者可能同时存在（例如刚连上但目录拉取失败），
-        // 合成一条会导致后写入的错误把「已连接」盖掉，用户看不到真实状态。
-        val accountText = state.notice ?: state.accountError
-        val syncText = state.modelSyncError ?: state.modelSyncNotice
-        val accountTextIsError = accountText != null && state.notice == null
-        val syncTextIsError = syncText != null && state.modelSyncError != null
-        if (!accountText.isNullOrBlank() || !syncText.isNullOrBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (!accountText.isNullOrBlank()) {
-                        Text(
-                            text = accountText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (accountTextIsError) extra.danger else extra.textSecondary,
-                        )
-                    }
-                    if (!syncText.isNullOrBlank()) {
-                        Text(
-                            text = syncText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (syncTextIsError) extra.danger else extra.textSecondary,
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onDismissNotice,
-                    contentPadding = PaddingValues(horizontal = Space.sm),
-                ) {
-                    Text(
-                        text = "知道了",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-    }
+        },
+        // 设置页可能被旁人看到或被录屏；Cookie 等价于登录凭据，绝不显示明文。
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        shape = VariableCornerShape(Radius.md),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = extra.surfaceElevated,
+            unfocusedContainerColor = extra.surfaceElevated,
+            disabledContainerColor = extra.surfacePressed,
+            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+            unfocusedIndicatorColor = extra.hairline,
+            disabledIndicatorColor = extra.hairline,
+            focusedTextColor = extra.textPrimary,
+            unfocusedTextColor = extra.textPrimary,
+            cursorColor = MaterialTheme.colorScheme.primary,
+        ),
+    )
 }
 
 /**
@@ -1315,19 +1148,13 @@ private fun buildWorkBuddyAccountLine(account: WorkBuddyAccount): String {
     return parts.joinToString("；")
 }
 
-/**
- * uid 只做部分回显：设置页可能被旁人看到或被截屏，完整账号 id 没必要露出来，
- * 用户能凭前后几位辨认自己的账号即可。
- */
+/** uid 只做部分回显，用户能凭前后几位辨认自己的账号即可。 */
 private fun maskWorkBuddyUid(uid: String): String = when {
     uid.length <= 4 -> "****"
     else -> uid.take(2) + "****" + uid.takeLast(2)
 }
 
-/**
- * 授权是否已过期：`expiresAtEpochSeconds == 0` 表示平台未下发 expiresIn，一律不算过期，
- * 与 [formatWorkBuddyExpiry] 同口径；异常大的时间戳按「未过期」处理，避免设置页崩溃。
- */
+/** 授权是否已过期：`expiresAtEpochSeconds == 0` 表示平台未下发 expiresIn，一律不算过期。 */
 private fun isWorkBuddyExpired(account: WorkBuddyAccount): Boolean {
     val expiresAt = account.expiresAtEpochSeconds
     if (expiresAt <= 0L) return false
@@ -1338,12 +1165,7 @@ private fun isWorkBuddyExpired(account: WorkBuddyAccount): Boolean {
     }
 }
 
-/**
- * 把凭据过期时间（epoch 秒）格式化成可读文案。
- *
- * 0 表示平台下发时没有 expiresIn（WorkBuddyAuth 写 0），**不是「已过期」**：返回 null
- * 让调用方整句省略，绝不能拿 0 去和当前时间比较后显示过期。
- */
+/** 凭据过期时间（epoch 秒）→ 可读文案；0 表示平台未下发，返回 null 让调用方省略。 */
 private fun formatWorkBuddyExpiry(expiresAtEpochSeconds: Long): String? {
     if (expiresAtEpochSeconds <= 0L) return null
     return try {
@@ -1360,7 +1182,7 @@ private fun formatWorkBuddyExpiry(expiresAtEpochSeconds: Long): String? {
 }
 
 // ---------------------------------------------------------------------------
-// 纯映射函数（便于单测，也与其它页面的标签保持一致）
+// 纯映射函数
 // ---------------------------------------------------------------------------
 
 private fun darkModeLabel(mode: DarkMode): String = when (mode) {

@@ -18,32 +18,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,8 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,22 +67,24 @@ import com.bilimind.core.common.export.TranscriptDocumentExporter
 import com.bilimind.core.common.model.TranscriptSegment
 import com.bilimind.core.common.model.TranscriptSource
 import com.bilimind.core.common.model.TimestampType
-import com.bilimind.core.ui.component.EmptyState
-import com.bilimind.core.ui.component.ErrorCallout
+import com.bilimind.core.ui.component.Badge
+import com.bilimind.core.ui.component.BiliTextField
+import com.bilimind.core.ui.component.BiliTopBar
+import com.bilimind.core.ui.component.GroupedSurface
 import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.IconActionButton
+import com.bilimind.core.ui.component.LoadingState
+import com.bilimind.core.ui.component.PageContent
 import com.bilimind.core.ui.component.PillTone
+import com.bilimind.core.ui.component.PrimaryButton
 import com.bilimind.core.ui.component.ReaderParagraph
-import com.bilimind.core.ui.component.ReadingColumn
-import com.bilimind.core.ui.component.SearchField
-import com.bilimind.core.ui.component.StatusPill
-import com.bilimind.core.ui.component.TopBar
-import com.bilimind.core.ui.component.rememberIsExpandedLayout
-import com.bilimind.core.ui.theme.IconSize
-import com.bilimind.core.ui.theme.Layout
+import com.bilimind.core.ui.component.TextAction
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
+import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.ReaderTokens
 import com.bilimind.core.ui.theme.Space
+import com.bilimind.core.ui.theme.VariableCornerShape
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -143,7 +147,7 @@ fun TranscriptRoute(
     )
 }
 
-/** 头部块在 LazyColumn 里的条目下标（item 0）；正文段落从 item 1 开始，所以段落下标要 +1。 */
+/** 头部块在紧凑屏 LazyColumn 里的条目下标（item 0）；正文段落从 item 1 开始，所以段落下标要 +1。 */
 private const val HEADER_ITEM_INDEX = 0
 private const val SEGMENT_ITEM_OFFSET = 1
 
@@ -155,11 +159,15 @@ private const val MIN_PARAGRAPH_GAP_DP = 0
 private const val MAX_PARAGRAPH_GAP_DP = 64
 
 /**
- * 仅转文字的转写阅读页（plan §2.6）。
+ * 仅转文字的转写阅读页（plan §2.6 / 0.3 设计系统）。
  *
  * 三态由 state 派生：Loading / Failed（error 或 errorInfo 非空）/ 空（missing 或 segments 为空）
  * 与 Loaded（有正文）。页面本身不持有业务状态，所有动作都回调给 ViewModel 或本页的
  * 纯展示动作（复制/分享用系统剪贴板与分享面板，不写文件、不依赖 FileProvider）。
+ *
+ * 布局：顶栏只留「返回 + 标题 + 导出菜单」；宽屏（expanded）两栏——左侧转写信息与阅读设置、
+ * 右侧转写稿；紧凑屏单列，信息块随正文滚动，底部是阅读工具条。导出入口在所有有转写稿的
+ * 状态下（含加载失败/加载中但仍保留了旧稿）都可用，不依赖 AI 总结或当前是否加载完成。
  */
 @Composable
 fun TranscriptScreen(
@@ -176,10 +184,8 @@ fun TranscriptScreen(
     onSavePosition: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val extra = LocalBiliMindExtra.current
     val listState = rememberLazyListState()
     var menuExpanded by remember { mutableStateOf(false) }
-    var showExportDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var pendingExport by remember { mutableStateOf<PendingTranscriptExport?>(null) }
 
@@ -215,103 +221,31 @@ fun TranscriptScreen(
         }
     }
 
-    if (showExportDialog) {
-        AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            title = {
-                Text(
-                    text = "导出转写稿",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extra.textPrimary,
-                )
-            },
-            text = {
-                Text(
-                    text = "选择导出格式，保存到你想放的位置。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
-                )
-            },
-            confirmButton = {
-                Column {
-                    TextButton(
-                        onClick = {
-                            showExportDialog = false
-                            requestExport(TranscriptExportFormat.TXT)
-                        },
-                    ) {
-                        Text(
-                            text = "导出 TXT 文本",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            showExportDialog = false
-                            requestExport(TranscriptExportFormat.DOCX)
-                        },
-                    ) {
-                        Text(
-                            text = "导出 DOCX 文档",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExportDialog = false }) {
-                    Text(
-                        text = "取消",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extra.textSecondary,
-                    )
-                }
-            },
-        )
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        TopBar(
+        BiliTopBar(
             title = state.title.ifBlank { "转写" },
             onBack = onBack,
             actions = {
-                val adaptive = LocalAdaptiveSizes.current
-                // 转写完成后把「导出」放在顶栏一级操作；未完成/加载中不显示导出入口。
-                if (state.transcript != null && state.hasContent && !state.loading && state.error == null && state.errorInfo == null) {
-                    TextButton(onClick = { showExportDialog = true }) {
-                        Text(
+                // 只要拿到转写稿就保留导出入口（即使仍在加载或本轮加载失败）。
+                if (state.transcript != null) {
+                    Box {
+                        TextAction(
                             text = "导出",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
+                            onClick = { menuExpanded = true },
+                        )
+                        TranscriptMoreMenu(
+                            expanded = menuExpanded,
+                            state = state,
+                            context = context,
+                            onDismiss = { menuExpanded = false },
+                            onExportTxt = { requestExport(TranscriptExportFormat.TXT) },
+                            onExportDocx = { requestExport(TranscriptExportFormat.DOCX) },
                         )
                     }
-                }
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.size(adaptive.touchTarget),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.MoreVert,
-                            contentDescription = "更多操作",
-                            tint = extra.textPrimary,
-                            modifier = Modifier.size(adaptive.icon),
-                        )
-                    }
-                    TranscriptMoreMenu(
-                        expanded = menuExpanded,
-                        state = state,
-                        context = context,
-                        onDismiss = { menuExpanded = false },
-                        onExportTxt = { requestExport(TranscriptExportFormat.TXT) },
-                        onExportDocx = { requestExport(TranscriptExportFormat.DOCX) },
-                    )
                 }
             },
         )
@@ -403,10 +337,11 @@ private fun writeTranscriptDocument(
 }
 
 /**
- * 顶栏「更多」菜单：复制全文 / 导出 TXT 文件 / 导出 DOCX 文档 / 导出 SRT / 导出 VTT。
+ * 顶栏「导出」菜单：复制全文 / 导出 TXT 文件 / 导出 DOCX 文档 / 导出 SRT / 导出 VTT。
  *
  * TXT/DOCX 通过 SAF `ACTION_CREATE_DOCUMENT` 保存到用户选择的位置，只要 `transcript != null` 即可用；
  * SRT/VTT 仍通过系统分享发送纯文本，可用性严格对齐 `state.canExportTimed`（至少一段真实句级时间）。
+ * 无阴影、大圆角、每项最小 48dp，跟随主题色。
  */
 @Composable
 private fun TranscriptMoreMenu(
@@ -423,99 +358,93 @@ private fun TranscriptMoreMenu(
     val canSaveDocument = transcript != null
     val exportable = state.canExportTimed && transcript != null
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text("复制全文") },
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        shape = VariableCornerShape(Radius.lg),
+    ) {
+        TranscriptMenuItem(
+            text = "复制全文",
             enabled = hasContent,
-            onClick = {
-                onDismiss()
-                val plain = transcript?.let { TranscriptExport.toPlainText(it.segments) } ?: ""
-                val ok = copyToClipboard(context, "转写全文", plain)
-                toast(context, if (ok) "已复制全文" else "复制失败，请重试")
-            },
-        )
-        DropdownMenuItem(
-            text = { Text("导出 TXT 文件") },
+        ) {
+            onDismiss()
+            val plain = transcript?.let { TranscriptExport.toPlainText(it.segments) } ?: ""
+            val ok = copyToClipboard(context, "转写全文", plain)
+            toast(context, if (ok) "已复制全文" else "复制失败，请重试")
+        }
+        TranscriptMenuItem(
+            text = "导出 TXT 文件",
             enabled = canSaveDocument,
-            onClick = {
-                onDismiss()
-                onExportTxt()
-            },
-        )
-        DropdownMenuItem(
-            text = { Text("导出 DOCX 文档") },
+        ) {
+            onDismiss()
+            onExportTxt()
+        }
+        TranscriptMenuItem(
+            text = "导出 DOCX 文档",
             enabled = canSaveDocument,
-            onClick = {
-                onDismiss()
-                onExportDocx()
-            },
-        )
-        DropdownMenuItem(
-            text = { Text("导出 SRT") },
+        ) {
+            onDismiss()
+            onExportDocx()
+        }
+        TranscriptMenuItem(
+            text = "导出 SRT",
             enabled = exportable,
-            onClick = {
-                onDismiss()
-                transcript?.let { value ->
-                    TranscriptExport.toSrt(value)?.let { srt ->
-                        sharePlainText(context, "视频转写 SRT", srt)
-                    }
+        ) {
+            onDismiss()
+            transcript?.let { value ->
+                TranscriptExport.toSrt(value)?.let { srt ->
+                    sharePlainText(context, "视频转写 SRT", srt)
                 }
-            },
-        )
-        DropdownMenuItem(
-            text = { Text("导出 VTT") },
+            }
+        }
+        TranscriptMenuItem(
+            text = "导出 VTT",
             enabled = exportable,
-            onClick = {
-                onDismiss()
-                transcript?.let { value ->
-                    TranscriptExport.toVtt(value)?.let { vtt ->
-                        sharePlainText(context, "视频转写 VTT", vtt)
-                    }
+        ) {
+            onDismiss()
+            transcript?.let { value ->
+                TranscriptExport.toVtt(value)?.let { vtt ->
+                    sharePlainText(context, "视频转写 VTT", vtt)
                 }
-            },
-        )
-        if (!exportable) {
-            // 禁用原因说明：告诉用户为什么 SRT/VTT 不可用，而不是让菜单项悄悄变灰。
-            Text(
-                text = if (transcript != null) {
-                    "当前转写没有真实句级时间戳，不能导出 SRT / VTT"
-                } else {
-                    "还没有可导出的转写内容"
-                },
-                modifier = Modifier
-                    .padding(horizontal = Space.lg, vertical = Space.sm)
-                    .widthIn(max = 220.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = extra.textTertiary,
-            )
+            }
         }
     }
 }
 
-/** 加载态：居中转圈 + 一句说明。 */
+/** 菜单项：整项高度 ≥48dp，禁用时用弱三级文字色，不额外塞解释长句。 */
+@Composable
+private fun TranscriptMenuItem(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (enabled) extra.textPrimary else extra.textTertiary,
+            )
+        },
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = 48.dp),
+        onClick = onClick,
+    )
+}
+
+/** 加载态：居中进度环 + 短提示。 */
 @Composable
 private fun LoadingContent(modifier: Modifier = Modifier) {
-    val extra = LocalBiliMindExtra.current
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.md),
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(28.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = "正在加载转写…", // TODO: 抽取到字符串资源
-                style = MaterialTheme.typography.bodyMedium,
-                color = extra.textSecondary,
-            )
-        }
+        LoadingState(label = "正在加载转写…")
     }
 }
 
-/** 失败态：可读错误块（ErrorCallout 自己决定是否显示「重试」按钮）+ 恢复提示。 */
+/** 失败态：分组卡片内展示错误与主按钮「重试」。 */
 @Composable
 private fun ErrorContent(
     error: AppError,
@@ -523,41 +452,74 @@ private fun ErrorContent(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
-    ReadingColumn(modifier = modifier.fillMaxWidth().padding(top = Space.lg)) {
-        ErrorCallout(error = error, onRetry = onRetry)
-        Spacer(Modifier.height(Space.md))
-        Text(
-            // TODO: 抽取到字符串资源
-            text = "如果一直失败，返回上一页重新解析这个视频后再试。",
-            style = MaterialTheme.typography.bodySmall,
-            color = extra.textSecondary,
-        )
+    val adaptive = LocalAdaptiveSizes.current
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        PageContent(maxWidth = 460.dp) {
+            GroupedSurface(
+                modifier = Modifier.fillMaxWidth(),
+                padding = PaddingValues(adaptive.cardPadding),
+            ) {
+                Text(
+                    text = "加载失败",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
+                )
+                Spacer(Modifier.height(Space.sm))
+                Text(
+                    text = error.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.textSecondary,
+                )
+                if (error.retryable) {
+                    Spacer(Modifier.height(Space.lg))
+                    PrimaryButton(text = "重试", onClick = onRetry)
+                }
+            }
+        }
     }
 }
 
-/** 空态：没有转写时给引导而不是报错。文案固定为「还没有转写内容」+ 返回。 */
+/** 空态：没有转写时给主按钮返回，不堆解释性灰字。 */
 @Composable
 private fun EmptyContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        EmptyState(
-            title = "还没有转写内容", // TODO: 抽取到字符串资源
-            body = "这个视频（或分 P）还没有生成转写稿。可以返回上一页，重新解析后选择「仅转文字」。",
-            actionLabel = "返回",
-            onAction = onBack,
-        )
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        PageContent(maxWidth = 460.dp) {
+            GroupedSurface(
+                modifier = Modifier.fillMaxWidth(),
+                padding = PaddingValues(adaptive.cardPadding),
+            ) {
+                Text(
+                    text = "还没有转写内容",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
+                )
+                Spacer(Modifier.height(Space.sm))
+                Text(
+                    text = "重新解析视频并选择「仅转文字」即可生成。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.textSecondary,
+                )
+                Spacer(Modifier.height(Space.lg))
+                PrimaryButton(text = "返回", onClick = onBack)
+            }
+        }
     }
 }
 
+/** 当前所在段（搜索命中/用户最近点击）用 accentSoft 背景标出。 */
+
 /**
- * 正文区：头部块 + 段落列表 + 底部工具条。
+ * 正文区：紧凑屏单列（信息头部随列表滚动 + 底部工具条），宽屏两栏
+ * （左侧信息与阅读设置固定，右侧转写稿列表独立滚动）。
  *
  * 布局选择 `LazyColumn` 而不是 `Column + verticalScroll`：转写稿动辄上千段，
  * 惰性渲染才不会在打开时一次性测量全部段落（长视频会明显卡顿）。
- * 头部块作为第 0 项参与滚动（而不是固定在列表上方），这样阅读时把头部滚走能多出
- * 一整屏正文空间；搜索按钮再从底部工具条滚回第 0 项。
+ * 宽屏两栏时头部不在列表里，所以滚动下标要按布局切换偏移量（segmentOffset）。
  */
 @Composable
 private fun LoadedContent(
@@ -573,42 +535,47 @@ private fun LoadedContent(
     onSavePosition: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val adaptive = LocalAdaptiveSizes.current
+    val expanded = adaptive.isExpandedLayout
     val scope = rememberCoroutineScope()
     val keyword = state.keyword
     val highlight = keyword.trim().ifBlank { null }
+    var selectedIndex by remember(state.bvid, state.partId) { mutableStateOf<Int?>(null) }
+    val activeMatchIndex = if (highlight != null) {
+        state.matchIndices.getOrNull(state.matchIndex)
+    } else {
+        null
+    }
 
-    // 字号 = ReaderTokens.bodySize（17sp）× 字号倍率；行高 = ReaderTokens.bodyLineHeight（28sp）× 行距倍率。
-    // 行距倍率由 ReaderDisplay.scaleForPreset 把三档 1.5 / 1.65 / 1.8 映射成相对基准 28sp（≈1.65×字号）
-    // 的倍率 0.91 / 1.0 / 1.09，因此默认档（倍率 1.0）下基准行高与字号倍率无关、保持 28sp。
-    // 说明：字号放大到 1.35 时固定 28sp 行高会略紧（约 1.22 倍字号），若后续想改为随字号等比缩放，
-    // 只需在下面乘上 fontScale——当前按 plan 的「缩放 = lineHeightScale」字面实现。
+    // 字号 = ReaderTokens.bodySize × 字号倍率；行高 = ReaderTokens.bodyLineHeight × 行距倍率。
     val fontScale = state.fontScale.coerceIn(ReaderDisplay.MIN_FONT_SCALE, ReaderDisplay.MAX_FONT_SCALE)
     val lineHeightScale = state.lineHeightScale.takeIf { it.isFinite() && it > 0f } ?: 1f
     val paragraphFontSize = ReaderTokens.bodySize * fontScale
     val paragraphLineHeight = ReaderTokens.bodyLineHeight * lineHeightScale
     val paragraphGap = state.paragraphGapDp.coerceIn(MIN_PARAGRAPH_GAP_DP, MAX_PARAGRAPH_GAP_DP).dp
 
+    // 紧凑屏的 LazyColumn 第 0 项是信息头部；宽屏头部在左栏，所以列表下标从 0 开始。
+    val segmentOffset = if (expanded) 0 else SEGMENT_ITEM_OFFSET
+
     // 恢复阅读位置：只在每次加载完成（restoreToken 变化）或屏幕重建时执行一次。
-    // 位置 0 不滚动（保持头部块在顶部，阅读体验比直接停在第一段更自然）。
     LaunchedEffect(state.restoreToken) {
         if (state.segments.isEmpty()) return@LaunchedEffect
         val target = state.restoreSegmentIndex ?: return@LaunchedEffect
         if (target <= 0) return@LaunchedEffect
-        val lastItemIndex = state.segments.lastIndex + SEGMENT_ITEM_OFFSET
-        val itemIndex = (target + SEGMENT_ITEM_OFFSET).coerceAtMost(lastItemIndex)
+        val lastItemIndex = state.segments.lastIndex + segmentOffset
+        val itemIndex = (target + segmentOffset).coerceAtMost(lastItemIndex)
         listState.scrollToItem(itemIndex)
     }
 
     // 滚动停稳后保存位置：snapshotFlow 取 firstVisibleItemIndex，distinctUntilChanged 去重，
-    // collectLatest + delay 实现防抖——滚动过程中每一次变化都会取消上一个还没到期的保存，
-    // 只有停下满 SCROLL_SAVE_DEBOUNCE_MS 才真正写到 ReaderPositionStore。
-    LaunchedEffect(state.bvid, state.partId, state.segments.size) {
+    // collectLatest + delay 实现防抖——只有停下满 SCROLL_SAVE_DEBOUNCE_MS 才保存。
+    LaunchedEffect(state.bvid, state.partId, state.segments.size, expanded) {
         if (state.segments.isEmpty()) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collectLatest { firstVisibleItem ->
                 delay(SCROLL_SAVE_DEBOUNCE_MS)
-                val segmentIndex = (firstVisibleItem - SEGMENT_ITEM_OFFSET)
+                val segmentIndex = (firstVisibleItem - segmentOffset)
                     .coerceAtLeast(0)
                     .coerceAtMost(state.segments.lastIndex)
                 onSavePosition(segmentIndex)
@@ -616,69 +583,177 @@ private fun LoadedContent(
     }
 
     // 命中跳转：只由 matchScrollToken 触发（用户点上一处/下一处时自增）。
-    // 不在输入关键词时自动滚动：搜索框在头部项里，输入时滚到远处的命中会把头部项移出组合，
-    // 输入框失焦、软键盘收起，用户就没法继续打字了。
+    // 不在输入关键词时自动滚动：紧凑屏搜索框在列表头部，滚动会让输入框失焦、键盘收起。
     LaunchedEffect(state.matchScrollToken) {
         if (state.matchScrollToken == 0L) return@LaunchedEffect
         val segmentIndex = state.matchIndices.getOrNull(state.matchIndex) ?: return@LaunchedEffect
-        val lastItemIndex = state.segments.lastIndex + SEGMENT_ITEM_OFFSET
-        val itemIndex = (segmentIndex + SEGMENT_ITEM_OFFSET).coerceIn(0, lastItemIndex)
+        val lastItemIndex = state.segments.lastIndex + segmentOffset
+        val itemIndex = (segmentIndex + segmentOffset).coerceIn(0, lastItemIndex)
         listState.animateScrollToItem(itemIndex)
     }
 
+    val header: @Composable () -> Unit = {
+        HeaderBlock(
+            state = state,
+            onKeywordChange = onKeywordChange,
+            onClearSearch = onClearSearch,
+            onPrevMatch = onPrevMatch,
+            onNextMatch = onNextMatch,
+        )
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
-        ReadingColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = Space.lg, bottom = Space.xxl),
+        if (expanded) {
+            val sideWidth = if (adaptive.sidebarWidth > 0.dp) adaptive.sidebarWidth else 280.dp
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.screenGutter, vertical = Space.md),
+                horizontalArrangement = Arrangement.spacedBy(Space.xl),
             ) {
-                item(key = "transcript-header") {
-                    HeaderBlock(
-                        state = state,
-                        onKeywordChange = onKeywordChange,
-                        onClearSearch = onClearSearch,
-                        onPrevMatch = onPrevMatch,
-                        onNextMatch = onNextMatch,
-                    )
-                    Spacer(Modifier.height(Space.lg))
-                }
-                itemsIndexed(
-                    items = state.segments,
-                    key = { index, segment -> "segment-" + index + "-" + segment.segmentId },
-                ) { index, segment ->
-                    SegmentBlock(
-                        index = index,
-                        segment = segment,
-                        highlight = highlight,
-                        fontSize = paragraphFontSize,
-                        lineHeight = paragraphLineHeight,
-                        onSeekToMs = onSeekToMs,
-                    )
-                    // 段间距读偏好 readerParagraphGapDp；最后一段后面不加，避免底部多一截空白。
-                    if (index != state.segments.lastIndex) {
-                        Spacer(Modifier.height(paragraphGap))
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = sideWidth, max = sideWidth)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Space.md),
+                ) {
+                    GroupedSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = PaddingValues(adaptive.cardPadding),
+                    ) {
+                        header()
                     }
+                    ReaderToolbar(
+                        fontScale = fontScale,
+                        lineHeightScale = lineHeightScale,
+                        onFontScaleDelta = onFontScaleDelta,
+                        onLineHeightPreset = onLineHeightPreset,
+                        onSearchClick = null,
+                    )
+                }
+                GroupedSurface(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    TranscriptLazyList(
+                        state = state,
+                        listState = listState,
+                        showHeader = false,
+                        highlight = highlight,
+                        activeMatchIndex = activeMatchIndex,
+                        selectedIndex = selectedIndex,
+                        onSelectSegment = { selectedIndex = it },
+                        paragraphFontSize = paragraphFontSize,
+                        paragraphLineHeight = paragraphLineHeight,
+                        paragraphGap = paragraphGap,
+                        onSeekToMs = onSeekToMs,
+                        header = header,
+                        horizontalPadding = Space.xs,
+                    )
                 }
             }
+        } else {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                GroupedSurface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = adaptive.screenGutter, vertical = Space.sm),
+                ) {
+                    TranscriptLazyList(
+                        state = state,
+                        listState = listState,
+                        showHeader = true,
+                        highlight = highlight,
+                        activeMatchIndex = activeMatchIndex,
+                        selectedIndex = selectedIndex,
+                        onSelectSegment = { selectedIndex = it },
+                        paragraphFontSize = paragraphFontSize,
+                        paragraphLineHeight = paragraphLineHeight,
+                        paragraphGap = paragraphGap,
+                        onSeekToMs = onSeekToMs,
+                        header = header,
+                        horizontalPadding = Space.sm,
+                    )
+                }
+                ReaderToolbar(
+                    fontScale = fontScale,
+                    lineHeightScale = lineHeightScale,
+                    onFontScaleDelta = onFontScaleDelta,
+                    onLineHeightPreset = onLineHeightPreset,
+                    onSearchClick = {
+                        // 搜索框在头部块（item 0）：从底部工具条点搜索时先滚回顶部，
+                        // 否则输入框已在屏幕外，用户不知道该往哪儿输入。
+                        scope.launch { listState.animateScrollToItem(HEADER_ITEM_INDEX) }
+                    },
+                    modifier = Modifier.padding(horizontal = adaptive.screenGutter, vertical = Space.xs),
+                )
+            }
         }
-        HairlineDivider()
-        BottomToolbar(
-            fontScale = fontScale,
-            lineHeightScale = lineHeightScale,
-            onFontScaleDelta = onFontScaleDelta,
-            onLineHeightPreset = onLineHeightPreset,
-            onSearchClick = {
-                // 搜索框在头部块（item 0）：从底部工具条点搜索时先滚回顶部，
-                // 否则输入框已在屏幕外，用户不知道该往哪儿输入。
-                scope.launch { listState.animateScrollToItem(HEADER_ITEM_INDEX) }
-            },
-        )
+    }
+}
+
+/** 转写稿列表：紧凑屏把信息头部作为第 0 项，宽屏只渲染段落。 */
+@Composable
+private fun TranscriptLazyList(
+    state: TranscriptUiState,
+    listState: LazyListState,
+    showHeader: Boolean,
+    highlight: String?,
+    activeMatchIndex: Int?,
+    selectedIndex: Int?,
+    onSelectSegment: (Int) -> Unit,
+    paragraphFontSize: TextUnit,
+    paragraphLineHeight: TextUnit,
+    paragraphGap: Dp,
+    onSeekToMs: ((Long) -> Unit)?,
+    header: @Composable () -> Unit,
+    horizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val adaptive = LocalAdaptiveSizes.current
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = Space.sm),
+    ) {
+        if (showHeader) {
+            item(key = "transcript-header") {
+                Box(
+                    modifier = Modifier.padding(
+                        horizontal = adaptive.cardPadding,
+                        vertical = Space.lg,
+                    ),
+                ) {
+                    header()
+                }
+                HairlineDivider(modifier = Modifier.padding(horizontal = adaptive.cardPadding))
+            }
+        }
+        itemsIndexed(
+            items = state.segments,
+            key = { index, segment -> "segment-" + index + "-" + segment.segmentId },
+        ) { index, segment ->
+            SegmentBlock(
+                index = index,
+                segment = segment,
+                highlight = highlight,
+                fontSize = paragraphFontSize,
+                lineHeight = paragraphLineHeight,
+                isActive = activeMatchIndex == index || selectedIndex == index,
+                onActivate = { onSelectSegment(index) },
+                onSeekToMs = onSeekToMs,
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+            )
+            // 段间距读偏好 readerParagraphGapDp；最后一段后面不加，避免底部多一截空白。
+            if (index != state.segments.lastIndex) {
+                Spacer(Modifier.height(paragraphGap))
+            }
+        }
     }
 }
 
 /**
- * 头部块：标题（headlineMedium）、`UP 主 · 时长 · 段数 · 字数` 元信息、来源/完成状态胶囊、搜索条。
+ * 头部块：标题、`UP 主 · 时长 · 段数 · 字数` 元信息、来源/完成徽章、搜索条。
  *
  * 元信息全部来自真实数据（VideoRepository + 转写本身），拿不到就不显示对应片段，绝不编造。
  */
@@ -694,12 +769,25 @@ private fun HeaderBlock(
     val title = state.title.ifBlank { "转写" }
     val meta = buildMetaLine(state)
     val source = state.transcript?.source
+    val clearTrailing: (@Composable () -> Unit)? = if (state.keyword.isNotBlank()) {
+        {
+            IconActionButton(
+                icon = Icons.Outlined.Close,
+                contentDescription = "清空搜索",
+                onClick = onClearSearch,
+                tint = extra.textSecondary,
+            )
+        }
+    } else {
+        null
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = extra.textPrimary,
+            maxLines = 3,
         )
         if (meta.isNotEmpty()) {
             Spacer(Modifier.height(Space.xs))
@@ -716,17 +804,19 @@ private fun HeaderBlock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (source != null) {
-                StatusPill(text = sourceLabel(source), tone = sourceTone(source))
+                Badge(text = sourceLabel(source), tone = sourceTone(source))
             }
             // 能渲染正文就说明这份转写已经生成完成；失败/缺失走的是另外的状态分支。
-            StatusPill(text = "转写完成", tone = PillTone.SUCCESS) // TODO: 抽取到字符串资源
+            Badge(text = "转写完成", tone = PillTone.SUCCESS)
         }
         Spacer(Modifier.height(Space.md))
-        SearchField(
+        BiliTextField(
             value = state.keyword,
             onValueChange = onKeywordChange,
             placeholder = "搜索转写内容",
-            onClear = onClearSearch,
+            singleLine = true,
+            leadingIcon = Icons.Outlined.Search,
+            trailing = clearTrailing,
         )
         if (state.keyword.isNotBlank()) {
             Spacer(Modifier.height(Space.xs))
@@ -739,7 +829,7 @@ private fun HeaderBlock(
     }
 }
 
-/** 搜索命中计数「第 N / M 处」+ 上/下跳转。 */
+/** 搜索命中计数「第 N / M 处」+ 上/下跳转（图标按钮 ≥48dp）。 */
 @Composable
 private fun MatchNavigationRow(
     state: TranscriptUiState,
@@ -749,7 +839,7 @@ private fun MatchNavigationRow(
     val extra = LocalBiliMindExtra.current
     val count = state.matchIndices.size
     val label = when {
-        count == 0 -> "没有匹配" // TODO: 抽取到字符串资源
+        count == 0 -> "没有匹配"
         state.matchIndex in 0 until count -> "第 " + (state.matchIndex + 1) + " / " + count + " 处"
         else -> "第 1 / " + count + " 处"
     }
@@ -763,20 +853,20 @@ private fun MatchNavigationRow(
             style = MaterialTheme.typography.labelMedium,
             color = extra.textSecondary,
         )
-        IconButton(onClick = onPrevMatch, enabled = count > 0) {
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowUp,
-                contentDescription = "上一处匹配",
-                tint = if (count > 0) extra.textPrimary else extra.textTertiary,
-            )
-        }
-        IconButton(onClick = onNextMatch, enabled = count > 0) {
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = "下一处匹配",
-                tint = if (count > 0) extra.textPrimary else extra.textTertiary,
-            )
-        }
+        IconActionButton(
+            icon = Icons.Outlined.KeyboardArrowUp,
+            contentDescription = "上一处匹配",
+            onClick = onPrevMatch,
+            enabled = count > 0,
+            tint = extra.textPrimary,
+        )
+        IconActionButton(
+            icon = Icons.Outlined.KeyboardArrowDown,
+            contentDescription = "下一处匹配",
+            onClick = onNextMatch,
+            enabled = count > 0,
+            tint = extra.textPrimary,
+        )
     }
 }
 
@@ -787,6 +877,7 @@ private fun MatchNavigationRow(
  * - `SENTENCE_LEVEL` 且 `startTime != null` → `[mm:ss]`（textTertiary 小字号），可按 `onSeekToMs` 跳转；
  * - 其它（`CHUNK_LEVEL` / `UNKNOWN` / 缺 `startTime`）→ 只显示「第 N 段」，**绝不显示任何时间**。
  *   分块时间不是句级时间，写出来就是伪造精度。
+ * 当前段（搜索命中或最近一次点击）用 accentSoft（primaryContainer）背景标出。
  */
 @Composable
 private fun SegmentBlock(
@@ -795,7 +886,10 @@ private fun SegmentBlock(
     highlight: String?,
     fontSize: TextUnit,
     lineHeight: TextUnit,
+    isActive: Boolean,
+    onActivate: () -> Unit,
     onSeekToMs: ((Long) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
 
@@ -807,16 +901,23 @@ private fun SegmentBlock(
     }
     val seekCallback = onSeekToMs
     val clickModifier: Modifier = if (startMs != null && seekCallback != null) {
-        Modifier.clickable(onClickLabel = "跳转到视频此处") { seekCallback(startMs) }
+        Modifier.clickable(onClickLabel = "跳转到视频此处") {
+            onActivate()
+            seekCallback(startMs!!)
+        }
     } else {
         Modifier
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .clip(VariableCornerShape(Radius.md))
+            .background(
+                if (isActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            )
             .then(clickModifier)
-            .padding(vertical = 2.dp),
+            .padding(horizontal = Space.sm, vertical = Space.xs),
     ) {
         Text(
             text = if (startMs != null) {
@@ -842,41 +943,34 @@ private fun SegmentBlock(
 }
 
 /**
- * 底部轻量工具条：字号 A- / 百分比 / A+、行距三档、搜索按钮。
+ * 阅读工具条：字号 A- / 百分比 / A+、行距菜单、搜索入口（紧凑屏）。
  *
- * 改动全部回调 ViewModel 写进 `PreferencesStore`（真实落盘），工具条只展示 state。
- * 用文字按钮而不是 IconButton：A- / A+ 与「1.5 / 1.65 / 1.8」直接可读，不用图标猜语义。
+ * 所有可点区域按 touchTarget 尺寸；行距三档收进下拉菜单，避免小屏横向挤爆。
  */
 @Composable
-private fun BottomToolbar(
+private fun ReaderToolbar(
     fontScale: Float,
     lineHeightScale: Float,
     onFontScaleDelta: (Float) -> Unit,
     onLineHeightPreset: (Float) -> Unit,
-    onSearchClick: () -> Unit,
+    onSearchClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
-    val adaptive = LocalAdaptiveSizes.current
-    val expanded = rememberIsExpandedLayout()
-    val toolbarPadding = adaptive.screenGutter
     val currentPreset = ReaderDisplay.nearestPreset(lineHeightScale)
     val canShrink = fontScale > ReaderDisplay.MIN_FONT_SCALE + 0.001f
     val canGrow = fontScale < ReaderDisplay.MAX_FONT_SCALE - 0.001f
+    var lineMenuExpanded by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(adaptive.touchTarget)
-            .padding(horizontal = toolbarPadding),
-        contentAlignment = Alignment.Center,
+    GroupedSurface(
+        modifier = modifier.fillMaxWidth(),
+        padding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
     ) {
         Row(
-            modifier = Modifier
-                .widthIn(max = adaptive.contentMaxWidth)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToolbarTextButton(
+            ToolbarStepButton(
                 text = "A−",
                 enabled = canShrink,
                 onClick = { onFontScaleDelta(-ReaderDisplay.FONT_SCALE_STEP) },
@@ -885,63 +979,86 @@ private fun BottomToolbar(
                 text = Math.round(fontScale * 100f).toString() + "%",
                 style = MaterialTheme.typography.labelMedium,
                 color = extra.textSecondary,
-                modifier = Modifier.padding(horizontal = Space.xs),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 44.dp),
             )
-            ToolbarTextButton(
+            ToolbarStepButton(
                 text = "A+",
                 enabled = canGrow,
                 onClick = { onFontScaleDelta(ReaderDisplay.FONT_SCALE_STEP) },
             )
-            Spacer(Modifier.width(Space.sm))
-            Text(
-                text = "行距", // TODO: 抽取到字符串资源
-                style = MaterialTheme.typography.labelMedium,
-                color = extra.textTertiary,
-            )
-            ReaderDisplay.LINE_HEIGHT_PRESETS.forEach { preset ->
-                val selected = preset == currentPreset
-                Text(
-                    text = ReaderDisplay.labelForPreset(preset),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.primary else extra.textSecondary,
-                    modifier = Modifier
-                        .clickable { onLineHeightPreset(preset) }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                )
-            }
             Spacer(Modifier.weight(1f))
-            IconButton(
-                onClick = onSearchClick,
-                modifier = Modifier.size(adaptive.touchTarget),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
+            Box {
+                TextAction(
+                    text = "行距 " + ReaderDisplay.labelForPreset(currentPreset),
+                    onClick = { lineMenuExpanded = true },
+                )
+                DropdownMenu(
+                    expanded = lineMenuExpanded,
+                    onDismissRequest = { lineMenuExpanded = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    shape = VariableCornerShape(Radius.lg),
+                ) {
+                    ReaderDisplay.LINE_HEIGHT_PRESETS.forEach { preset ->
+                        val selected = preset == currentPreset
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = ReaderDisplay.labelForPreset(preset),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        extra.textPrimary
+                                    },
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                lineMenuExpanded = false
+                                onLineHeightPreset(preset)
+                            },
+                        )
+                    }
+                }
+            }
+            if (onSearchClick != null) {
+                IconActionButton(
+                    icon = Icons.Outlined.Search,
                     contentDescription = "搜索转写内容",
+                    onClick = onSearchClick,
                     tint = extra.textSecondary,
-                    modifier = Modifier.size(adaptive.icon),
                 )
             }
         }
     }
 }
 
-/** 工具条文字按钮：禁用时用 textTertiary，避免看起来还能点。 */
+/** 工具条字号按钮：触达尺寸 = touchTarget（≥48dp），禁用时用 textTertiary。 */
 @Composable
-private fun ToolbarTextButton(
+private fun ToolbarStepButton(
     text: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = if (enabled) extra.textPrimary else extra.textTertiary,
+    val adaptive = LocalAdaptiveSizes.current
+    Box(
         modifier = Modifier
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = Space.sm, vertical = 12.dp),
-    )
+            .size(adaptive.touchTarget)
+            .clip(VariableCornerShape(Radius.md))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) extra.textPrimary else extra.textTertiary,
+        )
+    }
 }
 
 /** 元信息行：UP 主 · 时长 · 段数 · 字数；全部来自真实数据，缺失项直接省略。 */
@@ -957,14 +1074,14 @@ private fun buildMetaLine(state: TranscriptUiState): String {
     return parts.joinToString(" · ")
 }
 
-/** 转写来源 → 胶囊文案（硬编码中文，TODO: 抽取到字符串资源）。 */
+/** 转写来源 → 徽章文案（硬编码中文，TODO: 抽取到字符串资源）。 */
 private fun sourceLabel(source: TranscriptSource): String = when (source) {
     TranscriptSource.BILIBILI_SUBTITLE -> "B站字幕"
     TranscriptSource.LOCAL_ASR -> "本地语音识别"
     TranscriptSource.CLOUD_ASR -> "云端语音识别"
 }
 
-/** 转写来源 → 胶囊色调：字幕是原生的（强调），本地识别中立，云端识别提示数据出过本机。 */
+/** 转写来源 → 徽章色调：字幕是原生的（强调），本地识别中立，云端识别提示数据出过本机。 */
 private fun sourceTone(source: TranscriptSource): PillTone = when (source) {
     TranscriptSource.BILIBILI_SUBTITLE -> PillTone.ACCENT
     TranscriptSource.LOCAL_ASR -> PillTone.NEUTRAL
@@ -984,7 +1101,7 @@ private fun copyToClipboard(context: Context, label: String, text: String): Bool
 }
 
 /**
- * 通过系统分享面板发送纯文本（「导出」的实现方式）。
+ * 通过系统分享面板发送纯文本（SRT/VTT 导出的实现方式）。
  *
  * 为什么不写文件：本模块未配 FileProvider，写 cacheDir 后别家应用拿不到可读 URI；
  * `ACTION_SEND` 纯文本不需要任何额外依赖与权限，用户可直接分享到笔记/聊天/网盘。
@@ -995,7 +1112,7 @@ private fun sharePlainText(context: Context, subject: String, text: String) {
         putExtra(Intent.EXTRA_SUBJECT, subject)
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    val chooser = Intent.createChooser(sendIntent, "分享转写文本") // TODO: 抽取到字符串资源
+    val chooser = Intent.createChooser(sendIntent, "分享转写文本")
     // 非 Activity 上下文启动 Activity 必须带 NEW_TASK，否则会抛 AndroidRuntimeException。
     if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {

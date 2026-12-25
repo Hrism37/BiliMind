@@ -1,6 +1,5 @@
 package com.bilimind.feature.parse
 
-import com.bilimind.core.ui.theme.VariableCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,25 +10,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,10 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,17 +47,21 @@ import com.bilimind.core.common.error.AppError
 import com.bilimind.core.common.model.VideoInfo
 import com.bilimind.core.common.model.VideoPart
 import com.bilimind.core.common.repo.ParseMode
-import com.bilimind.core.ui.component.EmptyState
-import com.bilimind.core.ui.component.ErrorCallout
-import com.bilimind.core.ui.component.HairlineDivider
-import com.bilimind.core.ui.component.ReadingColumn
-import com.bilimind.core.ui.component.SectionLabel
-import com.bilimind.core.ui.component.TopBar
-import com.bilimind.core.ui.theme.IconSize
+import com.bilimind.core.ui.component.BiliTopBar
+import com.bilimind.core.ui.component.GroupedDivider
+import com.bilimind.core.ui.component.GroupedSurface
+import com.bilimind.core.ui.component.LinearProgress
+import com.bilimind.core.ui.component.PageContent
+import com.bilimind.core.ui.component.PrimaryButton
+import com.bilimind.core.ui.component.SecondaryButton
+import com.bilimind.core.ui.component.SectionHeader
+import com.bilimind.core.ui.component.SegmentedControl
+import com.bilimind.core.ui.component.rememberIsExpandedLayout
 import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
+import com.bilimind.core.ui.theme.VariableCornerShape
 
 /**
  * 解析详情页的路由入口。
@@ -71,14 +69,6 @@ import com.bilimind.core.ui.theme.Space
  * 本页只负责「把链接解析出元数据、让用户选分 P、确认模式、点开始」；
  * 真正的转写 / 总结管线在 `:app`，所以开始动作通过 [onStart] 交回上层，
  * 由上层决定 TEXT_ONLY 去阅读页、AI 去总结页。
- *
- * @param rawInput 首页传进来的原始输入（链接、BV 号或分享文案）。非空且页面处于 Idle 时
- *   自动调用 [ParseViewModel.parse]；为空时停在 Idle 空态。首次组合时状态已非 Idle
- *   （调用方已预解析，或进程重建后恢复）不会重复请求；同一个 ViewModel 换新链接时本页会先 reset 再解析。
- * @param mode 当前解析模式；由路由层注入并负责持久化（与首页共用 `lastParseMode`）。
- * @param onModeChange 用户在解析页切换模式；上层应将新值写回 `UserPreferences.lastParseMode`。
- * @param onStart 点「开始」时回调；`cids` 按视频分 P 的自然顺序排列，只含已勾选项。
- * @param onBack 顶栏返回。
  */
 @Composable
 fun ParseRoute(
@@ -90,9 +80,6 @@ fun ParseRoute(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-
-    // 记录本 route 已经处理过的输入，用来区分三种情况：
-    // 同一链接的重组 / 旋转（不重复请求），以及同一个 ViewModel 被复用来解析新链接（先 reset 再解析）。
     var handledInput by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(rawInput) {
@@ -104,12 +91,9 @@ fun ParseRoute(
                 handledInput = trimmed
                 viewModel.parse(trimmed)
             }
-            // 首次组合时状态已经不是 Idle：多半是调用方预解析或进程重建后恢复的结果，
-            // 不能重复发起请求，否则会把用户已经看到的分 P 选择冲掉。
             handledInput == null -> handledInput = trimmed
             handledInput == trimmed -> Unit
             else -> {
-                // 路由复用同一个 ViewModel 解析另一条链接：先清掉上一条的结果再解析。
                 handledInput = trimmed
                 viewModel.reset()
                 viewModel.parse(trimmed)
@@ -147,16 +131,19 @@ fun ParseScreen(
     onStart: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val background = MaterialTheme.colorScheme.background
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(background),
     ) {
-        TopBar(
-            title = "解析视频",
-            onBack = onBack,
-            showDivider = false,
-        )
+        PageContent {
+            BiliTopBar(
+                title = "解析",
+                onBack = onBack,
+                showDivider = false,
+            )
+        }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (state) {
                 ParseUiState.Idle -> ParseIdle(onBack = onBack)
@@ -182,7 +169,11 @@ fun ParseScreen(
                     onTogglePart = onTogglePart,
                     onStart = onStart,
                 )
-                is ParseUiState.Failed -> ParseFailed(error = state.error, onRetry = onRetry)
+                is ParseUiState.Failed -> ParseFailed(
+                    error = state.error,
+                    onRetry = onRetry,
+                    onBack = onBack,
+                )
             }
         }
     }
@@ -190,13 +181,30 @@ fun ParseScreen(
 
 @Composable
 private fun ParseIdle(onBack: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        EmptyState(
-            title = "还没有要解析的链接",
-            body = null,
-            actionLabel = "返回首页",
-            onAction = onBack,
-        )
+    val extra = LocalBiliMindExtra.current
+    PageContent {
+        GroupedSurface(
+            modifier = Modifier.padding(top = Space.xl),
+            padding = PaddingValues(LocalAdaptiveSizes.current.cardPadding),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                Text(
+                    text = "还没开始解析",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = extra.textPrimary,
+                    textAlign = TextAlign.Center,
+                )
+                SecondaryButton(
+                    text = "返回首页",
+                    onClick = onBack,
+                    fillWidth = false,
+                )
+            }
+        }
     }
 }
 
@@ -206,10 +214,6 @@ private const val STEP_SUBTITLE = 2
 
 private val PROGRESS_STEPS = listOf("识别链接", "获取视频信息", "检查字幕", "完成")
 
-/**
- * 进行中的状态：当前步骤标题、进度条与完整步骤列表放在同一张分组卡片里，
- * 用户始终知道卡在哪一步、还剩几步。
- */
 @Composable
 private fun ParseProgress(
     detail: String,
@@ -218,49 +222,40 @@ private fun ParseProgress(
 ) {
     val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
-    ReadingColumn(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Space.xl)
-                .clip(VariableCornerShape(Radius.lg))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(adaptive.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(Space.lg),
+    PageContent {
+        GroupedSurface(
+            modifier = Modifier.padding(top = Space.xl),
+            padding = PaddingValues(adaptive.cardPadding),
         ) {
-            if (video != null) {
-                Text(
-                    text = video.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extra.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
-                )
-                LinearProgressIndicator(
-                    progress = { (currentStep + 1) / PROGRESS_STEPS.size.toFloat() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(VariableCornerShape(Radius.pill)),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
-            }
-            HairlineDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                PROGRESS_STEPS.forEachIndexed { index, label ->
-                    ProgressStepRow(
-                        label = label,
-                        done = index < currentStep,
-                        current = index == currentStep,
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                if (video != null) {
+                    Text(
+                        text = video.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = extra.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textSecondary,
+                    )
+                    LinearProgress(
+                        progress = (currentStep + 1) / PROGRESS_STEPS.size.toFloat(),
+                    )
+                }
+                GroupedDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    PROGRESS_STEPS.forEachIndexed { index, label ->
+                        ProgressStepRow(
+                            label = label,
+                            done = index < currentStep,
+                            current = index == currentStep,
+                        )
+                    }
                 }
             }
         }
@@ -285,7 +280,7 @@ private fun ProgressStepRow(
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         Box(
-            modifier = Modifier.size(IconSize.sm),
+            modifier = Modifier.size(16.dp),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -293,7 +288,7 @@ private fun ProgressStepRow(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = "已完成",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(IconSize.sm),
+                    modifier = Modifier.size(16.dp),
                 )
                 current -> Box(
                     modifier = Modifier
@@ -305,7 +300,7 @@ private fun ProgressStepRow(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(extra.hairline),
                 )
             }
         }
@@ -323,28 +318,60 @@ private fun ProgressStepRow(
 private fun ParseFailed(
     error: AppError,
     onRetry: () -> Unit,
+    onBack: () -> Unit,
 ) {
+    val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
-    ReadingColumn(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Space.xl)
-                .clip(VariableCornerShape(Radius.lg))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(adaptive.cardPadding),
+    PageContent {
+        GroupedSurface(
+            modifier = Modifier.padding(top = Space.xl),
+            showBorder = true,
+            padding = PaddingValues(adaptive.cardPadding),
         ) {
-            // ErrorCallout 内部只在 error.retryable 且 onRetry 非空时显示重试，
-            // 所以这里无条件传入；不可重试的错误不会出现无效的重试按钮。
-            ErrorCallout(error = error, onRetry = onRetry)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = extra.danger,
+                    modifier = Modifier.size(adaptive.icon),
+                )
+                Text(
+                    text = error.message,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
+                )
+                val detail = error.detail
+                if (!detail.isNullOrBlank()) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    SecondaryButton(
+                        text = "返回",
+                        onClick = onBack,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (error.retryable) {
+                        PrimaryButton(
+                            text = "重试",
+                            onClick = onRetry,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 /**
- * 解析完成：视频信息卡 + 模式确认 + 分 P 选择。
- *
- * 主按钮固定在底部：分 P 多时列表可以滚动，但「开始」始终可见、无需滚到底。
+ * 解析完成：视频信息卡 + 模式确认 + 分 P 选择；主按钮固定在底部。
  */
 @Composable
 private fun ParseDone(
@@ -355,77 +382,70 @@ private fun ParseDone(
     onStart: () -> Unit,
 ) {
     val adaptive = LocalAdaptiveSizes.current
+    val isExpanded = rememberIsExpandedLayout()
     val parts = state.video.parts
-    // 按视频实际存在的分 P 计数：selectedCids 里可能残留已不存在的 cid，
-    // 直接用集合大小会出现「已选 3 / 2」这种自相矛盾的数字。
     val selectedCount = parts.count { it.cid in state.selectedCids }
     val multipleParts = parts.size > 1
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ReadingColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = Space.xl),
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = adaptive.contentMaxWidth)
+                    .padding(horizontal = adaptive.screenGutter),
             ) {
-                item(key = "header") {
-                    VideoHeader(video = state.video)
-                }
-                if (state.subtitleMissing || state.saveFailed) {
-                    item(key = "notices") {
-                        ParseNotices(
-                            subtitleMissing = state.subtitleMissing,
-                            saveFailed = state.saveFailed,
-                        )
-                    }
-                }
-                item(key = "mode") {
-                    ParseModeSection(mode = mode, onModeChange = onModeChange)
-                }
-                if (multipleParts) {
-                    item(key = "parts-label") {
-                        SectionLabel(
-                            text = "选择要转写的分 P",
-                            modifier = Modifier.padding(
-                                start = Space.xs,
-                                top = Space.xl,
-                                bottom = Space.sm,
-                            ),
-                        )
-                    }
-                    itemsIndexed(
-                        items = parts,
-                        key = { _, part -> part.cid },
-                    ) { index, part ->
-                        val lastIndex = parts.lastIndex
-                        val shape = when {
-                            lastIndex == 0 -> VariableCornerShape(Radius.lg)
-                            index == 0 -> VariableCornerShape(
-                                radius = 0.dp,
-                                topStart = Radius.lg,
-                                topEnd = Radius.lg,
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = Space.lg, bottom = Space.xl),
+                    verticalArrangement = Arrangement.spacedBy(Space.lg),
+                ) {
+                    item(key = "header") { VideoHeader(video = state.video) }
+                    if (state.subtitleMissing || state.saveFailed) {
+                        item(key = "notices") {
+                            ParseNotices(
+                                subtitleMissing = state.subtitleMissing,
+                                saveFailed = state.saveFailed,
                             )
-                            index == lastIndex -> VariableCornerShape(
-                                radius = 0.dp,
-                                bottomStart = Radius.lg,
-                                bottomEnd = Radius.lg,
-                            )
-                            else -> VariableCornerShape(0.dp)
                         }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(MaterialTheme.colorScheme.surface),
-                        ) {
-                            PartRow(
-                                part = part,
-                                checked = part.cid in state.selectedCids,
-                                onToggle = { onTogglePart(index) },
+                    }
+                    item(key = "mode") {
+                        Column {
+                            SectionHeader(
+                                title = "解析模式",
+                                modifier = Modifier.padding(bottom = Space.sm),
                             )
-                            if (index < lastIndex) {
-                                HairlineDivider(
-                                    modifier = Modifier.padding(horizontal = adaptive.cardPadding),
+                            SegmentedControl(
+                                options = ParseMode.entries.map(::parseModeLabel),
+                                selectedIndex = ParseMode.entries.indexOf(mode).coerceAtLeast(0),
+                                onSelect = { index ->
+                                    ParseMode.entries.getOrNull(index)?.let(onModeChange)
+                                },
+                            )
+                        }
+                    }
+                    if (multipleParts) {
+                        item(key = "parts") {
+                            Column {
+                                SectionHeader(
+                                    title = "选择要转写的分 P",
+                                    modifier = Modifier.padding(bottom = Space.sm),
                                 )
+                                GroupedSurface {
+                                    parts.forEachIndexed { index, part ->
+                                        PartRow(
+                                            part = part,
+                                            checked = part.cid in state.selectedCids,
+                                            onToggle = { onTogglePart(index) },
+                                        )
+                                        if (index < parts.lastIndex) {
+                                            GroupedDivider()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -436,6 +456,7 @@ private fun ParseDone(
             selectedCount = selectedCount,
             totalParts = parts.size,
             mode = mode,
+            showCount = multipleParts || isExpanded,
             onStart = onStart,
         )
     }
@@ -445,73 +466,55 @@ private fun ParseDone(
 private fun VideoHeader(video: VideoInfo) {
     val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
-    // 取局部变量再判空：coverUrl 来自其他模块的公开属性，局部 val 才能安全智能转换。
     val coverUrl = video.coverUrl
     val metaLine = listOfNotNull(
         video.ownerName.trim().ifEmpty { null },
         if (video.durationMs > 0L) formatDuration(video.durationMs) else null,
     ).joinToString(" · ")
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Space.lg)
-            .clip(VariableCornerShape(Radius.lg))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(adaptive.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(VariableCornerShape(Radius.md))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (coverUrl.isNullOrBlank()) {
-                // 无封面时给一个静态占位图标，不伪造封面图。
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = extra.textTertiary,
-                    modifier = Modifier.size(IconSize.xl),
-                )
-            } else {
-                AsyncImage(
-                    model = coverUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+    GroupedSurface(padding = PaddingValues(adaptive.cardPadding)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(VariableCornerShape(Radius.md))
+                    .background(extra.surfacePressed),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (coverUrl.isNullOrBlank()) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = extra.textTertiary,
+                        modifier = Modifier.size(adaptive.icon * 2),
+                    )
+                } else {
+                    AsyncImage(
+                        model = coverUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text(
-                text = video.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = extra.textPrimary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (metaLine.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(
-                    text = metaLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extra.textSecondary,
-                    maxLines = 1,
+                    text = video.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = extra.textPrimary,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            if (video.sourceNote.isNotBlank()) {
-                // 数据来源用于透明展示，用户能分辨是接口抓的元数据还是手动录入的。
-                Text(
-                    text = video.sourceNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extra.textTertiary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (metaLine.isNotEmpty()) {
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -524,97 +527,24 @@ private fun ParseNotices(
 ) {
     val extra = LocalBiliMindExtra.current
     val adaptive = LocalAdaptiveSizes.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Space.md)
-            .clip(VariableCornerShape(Radius.lg))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(adaptive.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    GroupedSurface(
+        showBorder = true,
+        padding = PaddingValues(adaptive.cardPadding),
     ) {
-        if (subtitleMissing) {
-            Text(
-                text = "未探测到字幕，将改用音频识别来转写。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = extra.warning,
-            )
-        }
-        if (saveFailed) {
-            // 落库失败不阻断流程（见 ParseViewModel），但必须如实告知，不能假装已保存。
-            Text(
-                text = "解析成功，但保存到本地失败；不影响本次转写。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = extra.warning,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ParseModeSection(
-    mode: ParseMode,
-    onModeChange: (mode: ParseMode) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = Space.xl)) {
-        SectionLabel(
-            text = "解析模式",
-            modifier = Modifier.padding(start = Space.xs, bottom = Space.sm),
-        )
-        SegmentedModeControl(
-            options = ParseMode.entries,
-            selected = mode,
-            onSelect = onModeChange,
-        )
-    }
-}
-
-/** Apple 分段控件：在解析前再确认一次模式。 */
-@Composable
-private fun SegmentedModeControl(
-    options: List<ParseMode>,
-    selected: ParseMode,
-    onSelect: (ParseMode) -> Unit,
-) {
-    val extra = LocalBiliMindExtra.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(VariableCornerShape(Radius.sm))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(2.dp)
-            .selectableGroup(),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            options.forEach { option ->
-                val isSelected = option == selected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(VariableCornerShape(Radius.xs))
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                        )
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.RadioButton,
-                            // 点已选中的项不重复回调，避免上层无意义地写一次偏好存储。
-                            onClick = { if (!isSelected) onSelect(option) },
-                        )
-                        .padding(horizontal = Space.sm, vertical = Space.sm),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = parseModeLabel(option),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (isSelected) extra.textPrimary else extra.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            if (subtitleMissing) {
+                Text(
+                    text = "未检测到字幕，将使用音频识别转写",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.warning,
+                )
+            }
+            if (saveFailed) {
+                Text(
+                    text = "解析成功，但保存到本地失败；不影响本次转写",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.warning,
+                )
             }
         }
     }
@@ -632,7 +562,6 @@ private fun PartRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = adaptive.listRowMinHeight)
-            // 整行可点：分 P 标题较长时，只让复选框可点很容易点空。
             .toggleable(
                 value = checked,
                 role = Role.Checkbox,
@@ -641,7 +570,6 @@ private fun PartRow(
             .padding(horizontal = adaptive.cardPadding, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // onCheckedChange = null 避免复选框自己再切换一次，与整行产生双重回调。
         Checkbox(checked = checked, onCheckedChange = null)
         Spacer(modifier = Modifier.width(Space.sm))
         Text(
@@ -669,6 +597,7 @@ private fun ParseStartBar(
     selectedCount: Int,
     totalParts: Int,
     mode: ParseMode,
+    showCount: Boolean,
     onStart: () -> Unit,
 ) {
     val extra = LocalBiliMindExtra.current
@@ -678,31 +607,31 @@ private fun ParseStartBar(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        HairlineDivider(color = extra.hairline)
-        ReadingColumn(modifier = Modifier.fillMaxWidth().padding(vertical = Space.md)) {
-            Button(
-                onClick = onStart,
-                enabled = selectedCount > 0,
-                modifier = Modifier.fillMaxWidth().height(adaptive.buttonMinHeight),
-                shape = VariableCornerShape(Radius.lg),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    disabledContainerColor = extra.hairline,
-                    disabledContentColor = extra.textTertiary,
-                ),
+        GroupedDivider(startInset = 0.dp)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = adaptive.contentMaxWidth)
+                    .padding(horizontal = adaptive.screenGutter, vertical = Space.md),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                Text(
+                PrimaryButton(
                     text = startButtonLabel(mode),
-                    style = MaterialTheme.typography.labelLarge,
+                    onClick = onStart,
+                    enabled = selectedCount > 0,
                 )
+                if (showCount && totalParts > 1) {
+                    Text(
+                        text = "已选 $selectedCount / $totalParts 个分 P",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extra.textSecondary,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(Space.xs))
-            Text(
-                text = partSelectionHint(selectedCount = selectedCount, totalParts = totalParts),
-                style = MaterialTheme.typography.bodySmall,
-                color = extra.textSecondary,
-            )
         }
     }
 }

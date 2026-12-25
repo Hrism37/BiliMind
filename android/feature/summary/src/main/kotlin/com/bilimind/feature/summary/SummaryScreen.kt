@@ -1,6 +1,5 @@
 package com.bilimind.feature.summary
 
-import com.bilimind.core.ui.theme.VariableCornerShape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,14 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,25 +45,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bilimind.core.common.export.TranscriptDocumentExporter
 import com.bilimind.core.common.model.SummaryDoc
 import com.bilimind.core.common.model.Transcript
 import com.bilimind.core.common.model.TranscriptSource
 import com.bilimind.core.common.repo.SummaryStage
-import com.bilimind.core.ui.component.EmptyState
-import com.bilimind.core.ui.component.ErrorCallout
+import com.bilimind.core.ui.component.BiliAlertDialog
+import com.bilimind.core.ui.component.BiliTopBar
+import com.bilimind.core.ui.component.GroupedSurface
 import com.bilimind.core.ui.component.HairlineDivider
+import com.bilimind.core.ui.component.LinearProgress
+import com.bilimind.core.ui.component.LoadingIndicator
 import com.bilimind.core.ui.component.MarkdownText
-import com.bilimind.core.ui.component.ReadingColumn
-import com.bilimind.core.ui.component.TopBar
-import com.bilimind.feature.chat.ChatPanel
-import com.bilimind.feature.chat.ChatViewModel
-import com.bilimind.core.ui.theme.IconSize
+import com.bilimind.core.ui.component.PageContent
+import com.bilimind.core.ui.component.PrimaryButton
+import com.bilimind.core.ui.component.SecondaryButton
+import com.bilimind.core.ui.component.TextAction
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
+import com.bilimind.core.ui.theme.VariableCornerShape
 import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -159,11 +161,13 @@ fun SummaryRoute(
 /**
  * AI 总结页的纯展示层（五态：空态 / 生成中 / 流式输出 / 已完成 / 失败）。
  *
- * 排版决策：**不用聊天气泡**。完成态是文章式布局——视频标题用 `headlineMedium`，
- * 正文走 `ReadingColumn` + `MarkdownText`（core:ui 的轻量 Markdown 渲染），元信息压到 `bodySmall` + 三级文字色；
+ * 0.3 设计：顶栏只留返回、标题与当前状态最必要的操作；正文在分组卡片里用 `MarkdownText`
+ * 渲染（core:ui 的轻量 Markdown 渲染），元信息压到 `bodySmall` + 三级文字色；
  * 章节来自 `parseSections(doc.sectionsJson)`，解析结果为空（JSON 为空/损坏/非数组）时
  * 回退为渲染 `doc.content`，任何情况下都不因 sectionsJson 坏掉而整页报错。
- * 为什么不用气泡：总结是长文阅读任务，气泡会把长段落切碎并浪费左右留白；文章式排版更适合回看。
+ *
+ * 转写稿区块在所有状态都保留（Idle / Running / Streaming / Done / Failed）：导出 TXT / DOCX
+ * 与查看全文由外层 [TranscriptActions] 提供，`.2.3` 修过的可用性不回退。
  *
  * @param state 当前五态之一
  * @param onBack 顶栏返回
@@ -193,51 +197,20 @@ fun SummaryScreen(
     reasoning: String = "",
     transcript: Transcript? = null,
 ) {
-    val extra = LocalBiliMindExtra.current
     val context = LocalContext.current
     // 二次确认弹窗：重新生成会覆盖当前已保存的总结，属于不可逆操作，必须确认。
     var showRegenerateDialog by remember { mutableStateOf(false) }
 
     if (showRegenerateDialog) {
-        AlertDialog(
-            onDismissRequest = { showRegenerateDialog = false },
-            title = {
-                Text(
-                    text = "重新生成总结？",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = extra.textPrimary,
-                )
+        BiliAlertDialog(
+            title = "重新生成总结？",
+            message = "会重新调用模型并覆盖当前总结，原来的内容无法恢复。",
+            confirmLabel = "重新生成",
+            onConfirm = {
+                showRegenerateDialog = false
+                onRegenerate()
             },
-            text = {
-                Text(
-                    text = "会重新调用模型并覆盖当前总结，原来的内容无法恢复。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showRegenerateDialog = false
-                        onRegenerate()
-                    },
-                ) {
-                    Text(
-                        text = "重新生成",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRegenerateDialog = false }) {
-                    Text(
-                        text = "取消",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extra.textSecondary,
-                    )
-                }
-            },
+            onDismiss = { showRegenerateDialog = false },
         )
     }
 
@@ -249,7 +222,7 @@ fun SummaryScreen(
             // 避免聊天面板自己再加一份 IME padding 后把列表挤没。
             .imePadding(),
     ) {
-        TopBar(
+        BiliTopBar(
             title = "AI 总结",
             onBack = onBack,
             subtitle = videoTitle.takeIf { it.isNotBlank() },
@@ -257,38 +230,20 @@ fun SummaryScreen(
                 when (state) {
                     SummaryUiState.Idle -> Unit
                     is SummaryUiState.Running -> {
-                        TextButton(onClick = onCancel) {
-                            Text(
-                                text = "取消",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = extra.textSecondary,
-                            )
-                        }
+                        TextAction(text = "取消", onClick = onCancel)
                     }
                     is SummaryUiState.Streaming -> {
-                        TextButton(onClick = onCancel) {
-                            Text(
-                                text = "停止",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = extra.textSecondary,
-                            )
-                        }
+                        TextAction(text = "停止", onClick = onCancel)
                     }
                     is SummaryUiState.Done -> {
-                        TextButton(onClick = { copySummaryToClipboard(context, state.doc.content) }) {
-                            Text(
-                                text = "复制全文",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        TextButton(onClick = { showRegenerateDialog = true }) {
-                            Text(
-                                text = "重新生成",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        TextAction(
+                            text = "复制",
+                            onClick = { copySummaryToClipboard(context, state.doc.content) },
+                        )
+                        TextAction(
+                            text = "重新生成",
+                            onClick = { showRegenerateDialog = true },
+                        )
                     }
                     is SummaryUiState.Failed -> Unit
                 }
@@ -299,35 +254,12 @@ fun SummaryScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (state) {
                 SummaryUiState.Idle -> {
-                    if (transcript == null) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            EmptyState(
-                                title = "还没有总结",
-                                body = null,
-                                actionLabel = "生成总结",
-                                onAction = onGenerate,
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(top = Space.xxl),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            EmptyState(
-                                title = "还没有总结",
-                                body = null,
-                                actionLabel = "生成总结",
-                                onAction = onGenerate,
-                            )
-                            Spacer(Modifier.height(Space.lg))
-                            ReadingColumn(modifier = Modifier.fillMaxWidth()) {
-                                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
-                            }
-                        }
-                    }
+                    SummaryIdleContent(
+                        transcript = transcript,
+                        videoTitle = videoTitle,
+                        onGenerate = onGenerate,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 is SummaryUiState.Running -> {
@@ -341,23 +273,13 @@ fun SummaryScreen(
                 }
 
                 is SummaryUiState.Streaming -> {
-                    // 可选中复制：流式阶段用户可能想立刻摘一段；思考过程放在选区之外。
-                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        ReadingColumn(modifier = Modifier.padding(vertical = Space.xl)) {
-                            if (reasoning.isNotEmpty()) {
-                                // 正文已开始：思考收进可展开的「思考过程」，不再抢占正文位置。
-                                ThinkingProcess(reasoning = reasoning, streaming = false)
-                                Spacer(Modifier.height(Space.lg))
-                            }
-                            SelectionContainer {
-                                MarkdownText(text = state.text)
-                            }
-                            if (transcript != null) {
-                                Spacer(Modifier.height(Space.xl))
-                                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
-                            }
-                        }
-                    }
+                    StreamingContent(
+                        state = state,
+                        reasoning = reasoning,
+                        transcript = transcript,
+                        videoTitle = videoTitle,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 is SummaryUiState.Done -> {
@@ -373,41 +295,73 @@ fun SummaryScreen(
                 }
 
                 is SummaryUiState.Failed -> {
-                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        ReadingColumn(modifier = Modifier.padding(vertical = Space.xl)) {
-                            if (state.error.detail == "missing_transcript") {
-                                // 缺转写是「还没做前置步骤」，不是系统故障：给一个能直接开始的
-                                // 主操作，而不是让用户对着「重试」猜该先去哪里。
-                                EmptyState(
-                                    title = "这条视频还没有转写稿",
-                                    body = null,
-                                    actionLabel = "开始转写并总结",
-                                    onAction = onGoPrepare,
-                                )
-                                TextButton(onClick = onRetry) {
-                                    Text(
-                                        text = "已手动转写，重新检查",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = extra.textSecondary,
-                                    )
-                                }
-                            } else {
-                                ErrorCallout(error = state.error, onRetry = onRetry)
-                            }
-                            if (transcript != null) {
-                                Spacer(Modifier.height(Space.xl))
-                                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
-                            }
-                        }
-                    }
+                    FailedContent(
+                        state = state,
+                        videoTitle = videoTitle,
+                        transcript = transcript,
+                        onGoPrepare = onGoPrepare,
+                        onRetry = onRetry,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }
     }
 }
 
+/** 空态：一张卡片 + 主按钮；有转写稿时下方附转写稿导出区块。 */
+@Composable
+private fun SummaryIdleContent(
+    transcript: Transcript?,
+    videoTitle: String,
+    onGenerate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    if (transcript == null) {
+        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            PageContent(maxWidth = 460.dp) {
+                GroupedSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    padding = PaddingValues(adaptive.cardPadding),
+                ) {
+                    Text(
+                        text = "还没有总结",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extra.textPrimary,
+                    )
+                    Spacer(Modifier.height(Space.lg))
+                    PrimaryButton(text = "生成总结", onClick = onGenerate)
+                }
+            }
+        }
+    } else {
+        Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            PageContent {
+                Spacer(Modifier.height(Space.xl))
+                GroupedSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    padding = PaddingValues(adaptive.cardPadding),
+                ) {
+                    Text(
+                        text = "还没有总结",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extra.textPrimary,
+                    )
+                    Spacer(Modifier.height(Space.lg))
+                    PrimaryButton(text = "生成总结", onClick = onGenerate)
+                }
+                Spacer(Modifier.height(Space.lg))
+                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
+                Spacer(Modifier.height(Space.xxl))
+            }
+        }
+    }
+}
+
 /**
- * 生成中：一句中文阶段文案 + 真实进度条。
+ * 生成中：进度卡片（阶段文案 + 真实进度条）+ 可选的思考过程与转写稿区块。
  * 百分比只在「分段总结」阶段展示——那是长视频耗时最长、最需要反馈的阶段；
  * 其它阶段很快过去，堆百分比反而制造焦虑。进度值来自引擎事件，不从 UI 侧造数。
  */
@@ -420,40 +374,148 @@ private fun RunningContent(
     videoTitle: String = "",
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     val fraction = state.fraction.coerceIn(0f, 1f)
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
-        ReadingColumn(modifier = Modifier.padding(vertical = Space.xxl)) {
-            Text(
-                text = stageLabel(state.stage),
-                style = MaterialTheme.typography.titleMedium,
-                color = extra.textPrimary,
-            )
-            if (state.stage == SummaryStage.CHUNK_SUMMARIZING) {
-                Spacer(Modifier.height(Space.xs))
+        PageContent {
+            Spacer(Modifier.height(Space.xl))
+            GroupedSurface(
+                modifier = Modifier.fillMaxWidth(),
+                padding = PaddingValues(adaptive.cardPadding),
+            ) {
                 Text(
-                    text = (fraction * 100).roundToInt().toString() + "%",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = extra.textSecondary,
+                    text = stageLabel(state.stage),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = extra.textPrimary,
                 )
+                if (state.stage == SummaryStage.CHUNK_SUMMARIZING) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        text = (fraction * 100).roundToInt().toString() + "%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textSecondary,
+                    )
+                }
+                Spacer(Modifier.height(Space.lg))
+                LinearProgress(progress = fraction)
             }
-            Spacer(Modifier.height(Space.lg))
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(VariableCornerShape(Radius.pill)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = extra.hairline,
-            )
             if (reasoning.isNotEmpty()) {
-                Spacer(Modifier.height(Space.xl))
+                Spacer(Modifier.height(Space.md))
                 ThinkingProcess(reasoning = reasoning, streaming = true)
             }
             if (transcript != null) {
-                Spacer(Modifier.height(Space.xl))
+                Spacer(Modifier.height(Space.md))
                 TranscriptActions(transcript = transcript, videoTitle = videoTitle)
             }
+            Spacer(Modifier.height(Space.xxl))
+        }
+    }
+}
+
+/** 流式输出：轻量「生成中」提示 + 思考过程 + 已输出的总结正文卡片。 */
+@Composable
+private fun StreamingContent(
+    state: SummaryUiState.Streaming,
+    modifier: Modifier = Modifier,
+    reasoning: String = "",
+    transcript: Transcript? = null,
+    videoTitle: String = "",
+) {
+    val adaptive = LocalAdaptiveSizes.current
+    Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+        PageContent {
+            Spacer(Modifier.height(Space.xl))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LoadingIndicator(size = 16.dp)
+                Spacer(Modifier.width(Space.sm))
+                Text(
+                    text = "生成中",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalBiliMindExtra.current.textSecondary,
+                )
+            }
+            if (reasoning.isNotEmpty()) {
+                Spacer(Modifier.height(Space.md))
+                ThinkingProcess(reasoning = reasoning, streaming = false)
+            }
+            Spacer(Modifier.height(Space.md))
+            // 可选中复制：流式阶段用户可能想立刻摘一段；思考过程放在选区之外。
+            SelectionContainer {
+                GroupedSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    padding = PaddingValues(adaptive.cardPadding),
+                ) {
+                    MarkdownText(text = state.text)
+                }
+            }
+            if (transcript != null) {
+                Spacer(Modifier.height(Space.md))
+                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
+            }
+            Spacer(Modifier.height(Space.xxl))
+        }
+    }
+}
+
+/** 失败态：缺转写给「开始转写并总结」主操作，其余错误给「重试」；有转写稿时保留导出区块。 */
+@Composable
+private fun FailedContent(
+    state: SummaryUiState.Failed,
+    videoTitle: String,
+    transcript: Transcript?,
+    onGoPrepare: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+        PageContent {
+            Spacer(Modifier.height(Space.xl))
+            GroupedSurface(
+                modifier = Modifier.fillMaxWidth(),
+                padding = PaddingValues(adaptive.cardPadding),
+            ) {
+                if (state.error.detail == "missing_transcript") {
+                    // 缺转写是「还没做前置步骤」，不是系统故障：给一个能直接开始的
+                    // 主操作，而不是让用户对着「重试」猜该先去哪里。
+                    Text(
+                        text = "这条视频还没有转写稿",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extra.textPrimary,
+                    )
+                    Spacer(Modifier.height(Space.lg))
+                    PrimaryButton(text = "开始转写并总结", onClick = onGoPrepare)
+                    Spacer(Modifier.height(Space.xs))
+                    TextAction(
+                        text = "已手动转写，重新检查",
+                        onClick = onRetry,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        text = "生成失败",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = extra.textPrimary,
+                    )
+                    Spacer(Modifier.height(Space.sm))
+                    Text(
+                        text = state.error.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = extra.textSecondary,
+                    )
+                    Spacer(Modifier.height(Space.lg))
+                    PrimaryButton(text = "重试", onClick = onRetry)
+                }
+            }
+            if (transcript != null) {
+                Spacer(Modifier.height(Space.md))
+                TranscriptActions(transcript = transcript, videoTitle = videoTitle)
+            }
+            Spacer(Modifier.height(Space.xxl))
         }
     }
 }
@@ -469,6 +531,7 @@ private fun ThinkingProcess(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     var userExpanded by remember { mutableStateOf(false) }
     val expanded = streaming || userExpanded
     val reasoningScroll = rememberScrollState()
@@ -479,6 +542,7 @@ private fun ThinkingProcess(
             reasoningScroll.scrollTo(reasoningScroll.maxValue)
         }
     }
+    val chevron = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -489,10 +553,15 @@ private fun ThinkingProcess(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable(enabled = !streaming) { userExpanded = !userExpanded }
                 .padding(vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (streaming) {
+                LoadingIndicator(size = 16.dp)
+                Spacer(Modifier.width(Space.sm))
+            }
             Text(
                 text = if (streaming) "正在思考…" else "思考过程",
                 modifier = Modifier.weight(1f),
@@ -501,10 +570,11 @@ private fun ThinkingProcess(
                 fontWeight = FontWeight.Medium,
             )
             if (!streaming) {
-                Text(
-                    text = if (expanded) "收起" else "展开",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = extra.textTertiary,
+                Icon(
+                    imageVector = chevron,
+                    contentDescription = if (expanded) "收起思考过程" else "展开思考过程",
+                    tint = extra.textTertiary,
+                    modifier = Modifier.size(adaptive.icon),
                 )
             }
         }
@@ -531,7 +601,11 @@ private fun stageLabel(stage: SummaryStage): String = when (stage) {
 }
 
 /**
- * 完成态：文章式排版。外层 `SelectionContainer` 让正文可自由选中复制。
+ * 完成态：文章式排版（标题 + 章节卡片），下方元信息、转写稿导出与「继续对话」。
+ *
+ * 聊天面板默认收起；展开后：
+ * - 紧凑屏：摘要区与聊天区上下分栏（0.42 / 0.58），各自滚动、不嵌套；
+ * - 宽屏（expanded）：左右两栏（左摘要、右聊天），宽度对半、各自滚动。
  *
  * @param doc 已落库/已生成的总结文档
  * @param videoTitle 视频标题；为空时退回通用标题
@@ -548,115 +622,161 @@ private fun DoneContent(
     reasoning: String = "",
     transcript: Transcript? = null,
 ) {
-    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    val expandedLayout = adaptive.isExpandedLayout
     // 容错解析：sectionsJson 为空/非法/非数组都返回 emptyList，下面回退到 doc.content。
     // 用 remember 按 sectionsJson 记忆，重组时不重复解析。
     val sections = remember(doc.sectionsJson) { parseSections(doc.sectionsJson) }
     // 默认收起：不打扰「读总结」的主任务；点击「继续对话」后才组合聊天面板并触发历史加载。
     var chatExpanded by remember { mutableStateOf(false) }
     val summaryScrollState = rememberScrollState()
+    val chatVisible = chatExpanded && chatPanel != null
 
-    // 禁止嵌套滚动：外层不用 verticalScroll 包住 LazyColumn，而是「摘要区 Box(weight) 内自己滚动
-    // + 聊天面板 Box(weight) 内自己的 LazyColumn」并列，各自有界高度，展开后两者都能滚动。
-    Column(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .weight(if (chatExpanded && chatPanel != null) 0.42f else 1f)
-                .fillMaxWidth(),
+    val article: @Composable () -> Unit = {
+        SummaryArticle(
+            doc = doc,
+            sections = sections,
+            videoTitle = videoTitle,
+            reasoning = reasoning,
+            transcript = transcript,
+            chatVisible = chatVisible,
+            onContinueChat = {
+                if (chatPanel != null) {
+                    chatExpanded = true
+                } else {
+                    // 兼容旧调用：没注入 ChatViewModel 时仍交给导航回调处理。
+                    onOpenChat()
+                }
+            },
+        )
+    }
+
+    if (expandedLayout && chatVisible && chatPanel != null) {
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = adaptive.screenGutter, vertical = Space.md),
+            horizontalArrangement = Arrangement.spacedBy(Space.xl),
         ) {
-            Column(modifier = Modifier.fillMaxSize().verticalScroll(summaryScrollState)) {
-                    ReadingColumn(modifier = Modifier.padding(top = Space.xl, bottom = Space.xxl)) {
-                        Text(
-                            text = videoTitle.ifBlank { "总结" },
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = extra.textPrimary,
-                        )
-                        Spacer(Modifier.height(Space.lg))
-                        HairlineDivider()
-                        Spacer(Modifier.height(Space.xl))
-
-                        if (reasoning.isNotEmpty()) {
-                            ThinkingProcess(reasoning = reasoning, streaming = false)
-                            Spacer(Modifier.height(Space.xl))
-                        }
-
-                        // 思考过程不属于正文：选区只包住总结正文，避免被复制进总结。
-                        SelectionContainer {
-                            Column {
-                                if (sections.isEmpty()) {
-                                    // sectionsJson 坏了也要能读：只展示原始正文，不让整页报错。
-                                    MarkdownText(text = doc.content)
-                                } else {
-                                    sections.forEachIndexed { index, section ->
-                                        if (index > 0) Spacer(Modifier.height(Space.xl))
-                                        SectionBlock(section = section)
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(Space.xxl))
-                        HairlineDivider()
-                        Spacer(Modifier.height(Space.md))
-                        MetaLine(doc = doc)
-                        Spacer(Modifier.height(Space.lg))
-                        TranscriptActions(transcript = transcript, videoTitle = videoTitle)
-                        Spacer(Modifier.height(Space.lg))
-                        if (!(chatExpanded && chatPanel != null)) {
-                            TextButton(
-                                onClick = {
-                                    if (chatPanel != null) {
-                                        chatExpanded = true
-                                    } else {
-                                        // 兼容旧调用：没注入 ChatViewModel 时仍交给导航回调处理。
-                                        onOpenChat()
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = Space.xs),
-                            ) {
-                                Text(
-                                    text = "继续对话",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
+            // 左栏：摘要独立滚动，高度有界。
+            Column(modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(summaryScrollState)) {
+                article()
+                Spacer(Modifier.height(Space.xxl))
+            }
+            // 右栏：聊天面板自带 LazyColumn，独立滚动，不与摘要滚动嵌套。
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                ChatInlineHeader(
+                    onCollapse = { chatExpanded = false },
+                    modifier = Modifier.padding(vertical = Space.xs),
+                )
+                chatPanel(Modifier.weight(1f).fillMaxWidth())
             }
         }
-
-        // 页内聊天面板：只在展开且由 Route 注入了 ChatViewModel 时组合（组合即触发 loadHistory）。
-        if (chatExpanded && chatPanel != null) {
-            HairlineDivider()
-            Row(
+    } else {
+        Column(modifier = modifier.fillMaxSize()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.lg, vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically,
+                    .weight(if (chatVisible && chatPanel != null) 0.42f else 1f)
+                    .fillMaxWidth(),
             ) {
-                Text(
-                    text = "接着总结继续问",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = extra.textSecondary,
-                )
-                TextButton(
-                    onClick = { chatExpanded = false },
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                ) {
-                    Text(
-                        text = "收起对话",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = extra.textSecondary,
-                    )
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(summaryScrollState)) {
+                    PageContent {
+                        Spacer(Modifier.height(Space.lg))
+                        article()
+                        Spacer(Modifier.height(Space.xxl))
+                    }
                 }
             }
-            chatPanel(Modifier.weight(0.58f).fillMaxWidth())
+            // 页内聊天面板：只在展开且由 Route 注入了 ChatViewModel 时组合（组合即触发 loadHistory）。
+            if (chatVisible && chatPanel != null) {
+                HairlineDivider()
+                ChatInlineHeader(
+                    onCollapse = { chatExpanded = false },
+                    modifier = Modifier.padding(horizontal = adaptive.screenGutter, vertical = Space.xs),
+                )
+                chatPanel(Modifier.weight(0.58f).fillMaxWidth())
+            }
         }
     }
 }
 
-/** 完成态转写稿区块（卡片）：查看全文 + 导出 TXT / DOCX（SAF CreateDocument）。 */
+/** 摘要正文：标题、思考过程、章节卡片、元信息、转写稿导出与「继续对话」。 */
+@Composable
+private fun SummaryArticle(
+    doc: SummaryDoc,
+    sections: List<SummarySection>,
+    videoTitle: String,
+    reasoning: String,
+    transcript: Transcript?,
+    chatVisible: Boolean,
+    onContinueChat: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = videoTitle.ifBlank { "总结" },
+            style = MaterialTheme.typography.headlineMedium,
+            color = extra.textPrimary,
+        )
+        Spacer(Modifier.height(Space.lg))
+        if (reasoning.isNotEmpty()) {
+            ThinkingProcess(reasoning = reasoning, streaming = false)
+            Spacer(Modifier.height(Space.lg))
+        }
+        // 思考过程不属于正文：选区只包住总结正文，避免被复制进总结。
+        SelectionContainer {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                if (sections.isEmpty()) {
+                    // sectionsJson 坏了也要能读：只展示原始正文，不让整页报错。
+                    GroupedSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = PaddingValues(adaptive.cardPadding),
+                    ) {
+                        MarkdownText(text = doc.content)
+                    }
+                } else {
+                    sections.forEach { section ->
+                        SectionBlock(section = section)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.lg))
+        MetaLine(doc = doc)
+        Spacer(Modifier.height(Space.md))
+        TranscriptActions(transcript = transcript, videoTitle = videoTitle)
+        if (!chatVisible) {
+            Spacer(Modifier.height(Space.lg))
+            PrimaryButton(text = "继续对话", onClick = onContinueChat)
+        }
+    }
+}
+
+/** 页内聊天面板的窄标题条：说明当前区域 + 收起按钮（触达 ≥48dp）。 */
+@Composable
+private fun ChatInlineHeader(
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "继续对话",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalBiliMindExtra.current.textSecondary,
+        )
+        TextAction(text = "收起", onClick = onCollapse)
+    }
+}
+
+/** 完成态转写稿区块（分组卡片）：查看全文 + 导出 TXT / DOCX（SAF CreateDocument）。 */
 @Composable
 private fun TranscriptActions(
     transcript: Transcript?,
@@ -664,6 +784,7 @@ private fun TranscriptActions(
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showTranscript by remember { mutableStateOf(false) }
@@ -696,12 +817,9 @@ private fun TranscriptActions(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(VariableCornerShape(Radius.xl))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(Space.lg),
+    GroupedSurface(
+        modifier = modifier.fillMaxWidth(),
+        padding = PaddingValues(horizontal = adaptive.cardPadding, vertical = Space.xs),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -715,66 +833,85 @@ private fun TranscriptActions(
                 fontWeight = FontWeight.SemiBold,
             )
             if (transcript != null) {
-                TextButton(
-                    onClick = { showTranscript = true },
-                    contentPadding = PaddingValues(horizontal = Space.sm, vertical = Space.xs),
-                ) {
-                    Text(
-                        text = "查看全文",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                TextAction(text = "查看全文", onClick = { showTranscript = true })
             }
         }
         if (transcript == null) {
             Text(
-                text = "这条视频还没有可用的转写稿",
-                modifier = Modifier.padding(top = Space.xs),
+                text = "暂无转写稿",
+                modifier = Modifier.padding(bottom = Space.sm),
                 style = MaterialTheme.typography.bodySmall,
                 color = extra.textTertiary,
             )
         } else {
             Spacer(Modifier.height(Space.sm))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = Space.sm),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
-                Button(
+                PrimaryButton(
+                    text = "导出 TXT",
                     onClick = { requestExport(SummaryExportFormat.TXT) },
                     modifier = Modifier.weight(1f),
-                    shape = VariableCornerShape(Radius.md),
-                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-                ) {
-                    Text("导出 TXT", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(
+                )
+                SecondaryButton(
+                    text = "导出 DOCX",
                     onClick = { requestExport(SummaryExportFormat.DOCX) },
                     modifier = Modifier.weight(1f),
-                    shape = VariableCornerShape(Radius.md),
-                    contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.sm),
-                ) {
-                    Text("导出 DOCX", style = MaterialTheme.typography.labelLarge)
-                }
+                )
             }
         }
     }
 
     if (showTranscript) {
         val current = transcript ?: return
-        AlertDialog(
-            onDismissRequest = { showTranscript = false },
-            title = {
+        TranscriptDialog(
+            text = transcriptBody(current),
+            onDismiss = { showTranscript = false },
+            onExportTxt = { requestExport(SummaryExportFormat.TXT) },
+            onExportDocx = { requestExport(SummaryExportFormat.DOCX) },
+        )
+    }
+}
+
+/** 转写稿全文弹窗：无阴影、surfaceContainerHigh、大圆角；内容可滚动并可选中复制。 */
+@Composable
+private fun TranscriptDialog(
+    text: String,
+    onDismiss: () -> Unit,
+    onExportTxt: () -> Unit,
+    onExportDocx: () -> Unit,
+) {
+    val extra = LocalBiliMindExtra.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.xl),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthInMax(560.dp)
+                    .fillMaxWidth()
+                    .clip(VariableCornerShape(Radius.xxl))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(Space.xl),
+            ) {
                 Text(
                     text = "转写稿",
                     style = MaterialTheme.typography.titleMedium,
                     color = extra.textPrimary,
                 )
-            },
-            text = {
+                Spacer(Modifier.height(Space.md))
                 SelectionContainer {
                     Text(
-                        text = transcriptBody(current),
+                        text = text,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 420.dp)
@@ -783,35 +920,26 @@ private fun TranscriptActions(
                         color = extra.textPrimary,
                     )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showTranscript = false }) {
-                    Text(
-                        text = "关闭",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                Spacer(Modifier.height(Space.md))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    SecondaryButton(
+                        text = "导出 TXT",
+                        onClick = onExportTxt,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecondaryButton(
+                        text = "导出 DOCX",
+                        onClick = onExportDocx,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { requestExport(SummaryExportFormat.TXT) }) {
-                        Text(
-                            text = "导出 TXT",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    TextButton(onClick = { requestExport(SummaryExportFormat.DOCX) }) {
-                        Text(
-                            text = "导出 DOCX",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            },
-        )
+                Spacer(Modifier.height(Space.sm))
+                PrimaryButton(text = "关闭", onClick = onDismiss)
+            }
+        }
     }
 }
 
@@ -853,20 +981,24 @@ private fun writeTranscriptDocument(
 }
 
 /**
- * 单个章节块：标题行可点击折叠/展开（默认展开）。
- * 为什么默认展开：章节内容正是总结的价值所在，默认折叠会让 Done 页看起来空荡；
- * 折叠只用于长总结里快速跳过已读章节。
+ * 单个章节块（分组卡片）：标题行可点击折叠/展开（默认展开），高亮行 ≥ listRowMinHeight。
+ * 默认展开：章节内容正是总结的价值所在；折叠只用于长总结里快速跳过已读章节。
  */
 @Composable
 private fun SectionBlock(section: SummarySection, modifier: Modifier = Modifier) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     var expanded by remember(section.title, section.content) { mutableStateOf(true) }
     val chevron = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    GroupedSurface(
+        modifier = modifier.fillMaxWidth(),
+        padding = PaddingValues(horizontal = adaptive.cardPadding),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = adaptive.listRowMinHeight)
                 .clickable { expanded = !expanded }
                 .padding(vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -882,12 +1014,11 @@ private fun SectionBlock(section: SummarySection, modifier: Modifier = Modifier)
                 imageVector = chevron,
                 contentDescription = if (expanded) "收起章节" else "展开章节",
                 tint = extra.textTertiary,
-                modifier = Modifier.size(IconSize.md),
+                modifier = Modifier.size(adaptive.icon),
             )
         }
-        if (expanded) {
-            Spacer(Modifier.height(Space.xs))
-            if (section.content.isNotBlank()) {
+        if (expanded && section.content.isNotBlank()) {
+            Column(modifier = Modifier.padding(bottom = Space.md)) {
                 MarkdownText(text = section.content)
             }
         }

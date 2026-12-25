@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.bilimind.core.ui.theme.LocalAdaptiveSizes
 import com.bilimind.core.ui.theme.LocalBiliMindExtra
 import com.bilimind.core.ui.theme.Radius
 import com.bilimind.core.ui.theme.Space
@@ -51,6 +52,7 @@ fun LinkConfirmDialog(
     errorMessage: String? = null,
 ) {
     val extra = LocalBiliMindExtra.current
+    val adaptive = LocalAdaptiveSizes.current
     Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -66,9 +68,9 @@ fun LinkConfirmDialog(
                     .widthIn(max = 340.dp)
                     .fillMaxWidth(),
                 shape = VariableCornerShape(Radius.xxl),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 8.dp,
-                shadowElevation = 16.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
             ) {
                 Column(
                     modifier = Modifier
@@ -130,9 +132,10 @@ fun LinkConfirmDialog(
                             enabled = !busy,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
+                                .height(adaptive.buttonMinHeight),
                             shape = VariableCornerShape(Radius.md),
                             contentPadding = PaddingValues(0.dp),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = extra.surfaceMuted,
                                 contentColor = extra.textPrimary,
@@ -149,9 +152,10 @@ fun LinkConfirmDialog(
                             enabled = !busy,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
+                                .height(adaptive.buttonMinHeight),
                             shape = VariableCornerShape(Radius.md),
                             contentPadding = PaddingValues(0.dp),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,

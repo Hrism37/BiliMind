@@ -43,6 +43,7 @@ dependencies {
     // 不准依赖 core:database / data:*，资料库只通过仓库接口取数，方便单测与替换实现。
     api(project(":core:common"))
     api(project(":core:ui"))
+    implementation(project(":feature:download"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
