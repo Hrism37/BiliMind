@@ -233,11 +233,11 @@ graph TD
   - **assemble**：JDK 17 → `./gradlew --no-daemon assembleDebug assembleRelease` → 上传 `bilimind-debug-apk`（debug APK）、`bilimind-release-apk`（release APK，保留 14 天）与 `build-log`。
   - **unit-tests**：JDK 17 → `./gradlew --no-daemon --continue testDebugUnitTest` → 上传 `unit-test-reports`（日志、JUnit XML、HTML 报告，保留 7 天）。
 - release 签名：CI 从仓库 secrets 读取 keystore（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）并注入环境变量；本地没有这些变量时 release 回退 debug 签名。签名密钥与口令由维护者保管，**不在仓库内**。
-- 最近一次成功的 assemble 产物：推送提交 `6df768d`（本地 `633c07a`，run `50573677763`，v0.2.3）：
-  - debug APK `bilimind-debug-6df768d.apk`，**24,331,732 字节**（SHA-256 `a331207d…`），debug 签名、未混淆；
-  - release APK `bilimind-release-0.2.3.apk`，**2,636,059 字节**（SHA-256 `0be58f3b…`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
-  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.2.3.md](docs/release-notes-v0.2.3.md)（历史版本见 `docs/release-notes-*.md`）。
-- `unit-tests` 最近一次运行（同 commit）为 **success**：55 个测试套件、**756 个用例，0 失败 0 错误 0 跳过**（v0.2.2 新增思考流式解析/转发测试，`MarkdownParserTest` 20 例）；逐模块统计见 [测试报告](docs/07-测试报告.md)。
+- 最近一次成功的 assemble 产物：远端提交 `94cb4d5`（run `51806209774`，v0.3.0）：
+  - debug APK `bilimind-debug-94cb4d5.apk`，**24,397,268 字节**（SHA-256 `771bb528…`），debug 签名、未混淆；
+  - release APK `bilimind-release-0.3.0.apk`，**2,616,291 字节**（SHA-256 `f6f95cf855728f139dfaef9eab770fe0a18d2a21dd862e02d3c75c7aacffea14`），R8 混淆 + 资源压缩 + 项目密钥签名（v2，`apksigner` 校验通过）。
+  本地存档在 `/sdcard/DSH/BiliMind/release/`；版本说明见 [docs/release-notes-v0.3.0.md](docs/release-notes-v0.3.0.md)（历史版本见 `docs/release-notes-*.md`）。
+- `unit-tests` 最近一次运行（同 commit）为 **success**：56 个测试套件、**760 个用例，0 失败 0 错误 0 跳过**；逐模块统计见 [测试报告](docs/07-测试报告.md)。
 
 ### 4.3 安装说明
 
@@ -245,12 +245,12 @@ graph TD
 # debug（包名 com.bilimind.app.debug，可与 release 并存）
 adb install -r bilimind-debug.apk
 # release（包名 com.bilimind.app，R8 混淆 + 资源压缩 + 项目密钥签名）
-adb install -r bilimind-release-0.2.3.apk
+adb install -r bilimind-release-0.3.0.apk
 ```
 
-- **release APK**：包名 `com.bilimind.app`，versionName `0.2.3`（versionCode 7），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x / v0.2.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
+- **release APK**：包名 `com.bilimind.app`，versionName `0.3.0`（versionCode 8），由项目 release 密钥签名（证书 SHA-256 指纹 `D7:64:FE:ED:8B:39:AC:5F:A9:DE:8C:58:09:DE:D7:8F:C5:DC:02:1E:92:60:6E:D5:D6:C6:2E:92:69:9B:4E:9F`），开启 R8 混淆与资源压缩（`isMinifyEnabled` + `isShrinkResources`）。从 v0.1.x / v0.2.x 升级可直接覆盖安装（同一密钥）；卸载重装会丢失本地数据。
 - **debug APK**：包名 `com.bilimind.app.debug`（追加 `.debug` 后缀），debug 签名、未混淆、未压缩资源，仅用于测试与演示，**不可用于正式发布**。
-- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.2.3 发布说明](docs/release-notes-v0.2.3.md)。
+- **GitHub Release**：本地存档在 `/sdcard/DSH/BiliMind/release/`；GitHub Release 页面 <https://github.com/Hrism37/BiliMind/releases> 可查看已发布版本。SHA-256、签名指纹与验证状态见 [v0.3.0 发布说明](docs/release-notes-v0.3.0.md)。
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；**不申请存储权限**（应用私有目录 + 系统分享导出）。
 
 ---
